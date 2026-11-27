@@ -1,0 +1,683 @@
+/* 学习引擎：考频权重、掌握度估计、今日计划、错题滚动、变式推送、组卷 */
+(function (global) {
+  'use strict';
+  const DAY = 86400000;
+  const E = {};
+  let B = null;          // 题库
+  E.byId = {}; E.byKp = {}; E.byGroup = {}; E.byExam = {}; E.byMat = {};
+  E.kps = [];            // [{key, module, kp, n, w, perExam, exams, groups}]
+  E.modules = [];
+
+  const S = () => Store.s;
+  const set = () => Store.s.settings;
+  const kpKey = q => q.module + '|' + q.kp;
+  const today = (t) => { const d = new Date(t || Date.now()); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  E.today = today;
+  E.kpKey = kpKey;
+  const endOfToday = () => FSRS.startOfDay(Date.now()) + DAY - 1;
+  // 4 点前仍算“昨天”的复习窗口，避免熬夜刷题被打断
+  E.endOfToday = endOfToday;
+
+  E.gradable = q => !!(q.answer && q.options && q.options.length);
+  E.isMulti = q => q.qtype === '多选' || q.qtype === '不定项' || (q.answer && q.answer.length > 1);
+
+  function shuffle(a, rnd) { rnd = rnd || Math.random; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  E.shuffle = shuffle;
+
+  /* ---------------- 建索引 ---------------- */
+  /** 只保留四川全省统考《教育公共基础》试卷（剔除地市自命题、旧科目） */
+  function scFilter(bank) {
+    const sc = bank.exams.filter(e => /四川公招/.test(e.label || ''));
+    if (!sc.length || (Store.s && Store.s.settings.scOnly === false)) return bank;
+    const keep = new Set(sc.map(e => e.id));
+    const qs = bank.questions.filter(q => keep.has(q.exam));
+    const ids = new Set(qs.map(q => q.id));
+    return Object.assign({}, bank, {
+      questions: qs, exams: sc,
+      groups: bank.groups.map(g => Object.assign({}, g, { qids: g.qids.filter(id => ids.has(id)) })).filter(g => g.qids.length),
+      dropped: bank.questions.length - qs.length
+    });
+  }
+
+  E.init = function (rawBank) {
+    E.rawBank = rawBank;
+    const bank = scFilter(rawBank);
+    B = bank; E.bank = bank;
+    E.byId = {}; E.byKp = {}; E.byGroup = {}; E.byExam = {}; E.byMat = {};
+    for (const q of bank.questions) {
+      E.byId[q.id] = q;
+      (E.byKp[kpKey(q)] = E.byKp[kpKey(q)] || []).push(q);
+      (E.byExam[q.exam] = E.byExam[q.exam] || []).push(q);
+      if (q.mat) (E.byMat[q.mat] = E.byMat[q.mat] || []).push(q);
+    }
+    for (const g of bank.groups) E.byGroup[g.id] = g.qids.filter(id => E.byId[id]);
+    // 没有分组信息的题自成一组
+    for (const q of bank.questions) if (!q.group || !E.byGroup[q.group]) { q.group = 'S-' + q.id; E.byGroup[q.group] = [q.id]; }
+    E.groupName = {}; for (const g of bank.groups) E.groupName[g.id] = g.name;
+    for (const id in E.byExam) E.byExam[id].sort((a, b) => a.num - b.num);
+
+    // 考频权重：近年题目权重更高（2023+ ×1.0，2019–2022 ×0.6，更早 ×0.3）
+    const years = bank.questions.map(q => q.year).filter(Boolean);
+    const maxY = years.length ? Math.max.apply(null, years) : 2026;
+    const recentExams = new Set(bank.exams.filter(e => e.year >= maxY - 2).map(e => e.id));
+    const kps = [];
+    let total = 0;
+    for (const key in E.byKp) {
+      const list = E.byKp[key];
+      let w = 0, recent = 0; const ex = new Set(); const gs = new Set();
+      for (const q of list) {
+        w += q.year >= maxY - 3 ? 1 : q.year >= maxY - 7 ? 0.6 : 0.3;
+        if (recentExams.has(q.exam)) recent++;
+        if (q.exam) ex.add(q.exam); gs.add(q.group);
+      }
+      total += w;
+      kps.push({ key, module: list[0].module, kp: list[0].kp, n: list.length, raw: w, perExam: recentExams.size ? recent / recentExams.size : 0, exams: ex.size, groups: gs.size });
+    }
+    for (const k of kps) k.w = total ? k.raw / total : 0;
+    kps.sort((a, b) => b.w - a.w);
+    E.kps = kps; E.kpMap = {}; for (const k of kps) E.kpMap[k.key] = k;
+    const mods = {};
+    for (const k of kps) { (mods[k.module] = mods[k.module] || { name: k.module, w: 0, n: 0, kps: [] }); mods[k.module].w += k.w; mods[k.module].n += k.n; mods[k.module].kps.push(k); }
+    E.modules = Object.values(mods).sort((a, b) => b.w - a.w);
+    E.examCount = bank.exams.length;
+    E.maxYear = maxY;
+    analyze(bank, maxY);
+    E.bankVersion = (E.bankVersion || 0) + 1;
+    E.version++;
+  };
+
+  /* ---------------- 真题分析：分值、复现率、难度 → 考点分档 ----------------
+   * 分值按 2025 年起的结构：判断 0.6、单选 1、多选 1.6、不定项（案例）2，共 100 分。
+   * 复现率：近 4 年（近 7 场左右）的题目里，所属题组在更早的考试中出现过的比例——
+   *         即“把以前的真题吃透，能直接覆盖多少”。
+   */
+  const PTS = { '判断': 0.6, '单选': 1, '多选': 1.6, '不定项': 2 };
+  E.PTS = PTS;
+  E.points = q => PTS[q.qtype] || 1;
+  const APPLY = /体现|属于|运用|反映|说明了|做法|符合|违背|遵循|这是|该教师|该老师|这位|案例/;
+  E.TIERS = {
+    S: { name: '稳拿分', color: 'ok', desc: '几乎每题都是旧题组换个说法，题组少、以判断单选为主。吃透真题就能接近全对。' },
+    A: { name: '主攻·反复练', color: 'bad', desc: '分值最大的考点，案例题、多选和情境辨析题多。要多轮间隔复习加变式训练。' },
+    B: { name: '高性价比', color: 'brand', desc: '题组少、复现率高，花一两个小时就能拿下的稳定分。' },
+    C: { name: '常规覆盖', color: '', desc: '分值中等、题组较多。按计划过一遍代表题，错题滚动兜底。' },
+    D: { name: '低回报·抓高频', color: 'warn', desc: '每次多是新题或分值很小，练了也难保得分。只学反复出现的高频题组，不追求全覆盖。' }
+  };
+  function analyze(bank, maxY) {
+    const order = bank.exams.slice().sort((a, b) => String(a.date || a.id).localeCompare(String(b.date || b.id))).map(e => e.id);
+    const idx = {}; order.forEach((id, i) => idx[id] = i);
+    const recent = new Set(bank.exams.filter(e => e.year >= maxY - 3).map(e => e.id));
+    const nRecent = recent.size || 1;
+    const gEx = {}; // group -> Set(exam)
+    for (const q of bank.questions) (gEx[q.group] = gEx[q.group] || new Set()).add(q.exam);
+    E.gStat = {};
+    for (const g in gEx) {
+      const ex = [...gEx[g]];
+      const since18 = ex.filter(id => { const e = bank.exams.find(x => x.id === id); return e && e.year >= 2018; });
+      const lastYear = Math.max(...(E.byGroup[g] || []).map(id => E.byId[id].year));
+      E.gStat[g] = { exams: ex.length, since18: since18.length, lastYear, first: Math.min(...ex.map(id => idx[id] ?? 0)), hot: since18.length >= 3 };
+    }
+    for (const k of E.kps) {
+      const list = E.byKp[k.key] || [];
+      let pts = 0, n = 0, rep = 0, hard = 0, apply = 0;
+      const stock = new Set();
+      for (const q of list) {
+        if (q.year >= 2018) stock.add(q.group);
+        if (!recent.has(q.exam)) continue;
+        n++; pts += E.points(q);
+        if (q.qtype === '多选' || q.qtype === '不定项') hard++;
+        if (APPLY.test(q.stem) || q.mat) apply++;
+        const firstIdx = Math.min(...[...gEx[q.group]].map(id => idx[id] ?? 0));
+        if (firstIdx < idx[q.exam]) rep++;
+      }
+      Object.assign(k, { ppe: pts / nRecent, rep: n ? rep / n : 0, hard: n ? hard / n : 0, apply: n ? apply / n : 0, stock: stock.size, nRecent: n });
+      k.roi = k.stock ? k.ppe * k.rep / k.stock : 0;
+      k.tier = k.kp === '其他' || k.ppe < 0.5 || k.rep < 0.5 ? 'D'
+        : k.rep >= 0.8 && k.hard <= 0.3 ? 'S'
+        : k.ppe >= 2.3 ? 'A'
+        : k.stock <= 14 && k.rep >= 0.6 ? 'B' : 'C';
+    }
+    // 整体复现率
+    let rn = 0, rr = 0;
+    for (const q of bank.questions) if (recent.has(q.exam)) { rn++; const f = Math.min(...[...gEx[q.group]].map(id => idx[id] ?? 0)); if (f < idx[q.exam]) rr++; }
+    E.repeatRate = rn ? rr / rn : 0;
+  }
+
+  /** 某考点在冲刺计划中要学的题组：低回报档只学高频/近两年出现的题组 */
+  E.planGroups = function (k) {
+    const gs = new Set();
+    for (const q of E.byKp[k.key] || []) {
+      if (!E.gradable(q)) continue;
+      const st = E.gStat[q.group];
+      const hotOnly = k.tier === 'D' || (k.tier === 'C' && set().sprintScope === 'lean');
+      if (hotOnly) { if (st.since18 >= 2 || st.lastYear >= E.maxYear - 1) gs.add(q.group); }
+      else if (q.year >= 2018) gs.add(q.group);
+    }
+    return [...gs].sort((a, b) => (E.gStat[b].since18 - E.gStat[a].since18) || (E.gStat[b].lastYear - E.gStat[a].lastYear));
+  };
+  E.version = 0;
+
+  /* ---------------- 掌握度模型 ----------------
+   * 每题“预计答对概率” p：
+   *   已进入复习 → FSRS 可提取概率 R；学习/重学中 → 0.35；
+   *   未做过 → 该考点的先验（首次作答正确率的贝叶斯平滑，(对+3)/(做+6)）。
+   * 考点掌握度 = 考点内所有题 p 的平均；预测得分率 = Σ 考频权重 × 掌握度。
+   */
+  E.qP = function (q, now, prior) {
+    const c = S().cards[q.id];
+    if (!c || c.state === 'new') return prior;
+    if (c.state === 'learning' || c.state === 'relearning') return 0.35;
+    return FSRS.cardR(c, now);
+  };
+  E.kpStat = function (key, now) {
+    now = now || Date.now();
+    const list = E.byKp[key] || [];
+    let seen = 0, firstOk = 0, due = 0, errs = 0, mastered = 0;
+    const cards = S().cards, err = S().err;
+    for (const q of list) {
+      const c = cards[q.id];
+      if (c && c.state !== 'new') { seen++; if (c.first === 1) firstOk++; if (c.due <= endOfToday()) due++; if (FSRS.cardR(c, now) >= 0.9 && c.state === 'review' && c.reps >= 2) mastered++; }
+      if (err[q.id] && !err[q.id].done) errs++;
+    }
+    // 先验向 50% 收缩（相当于 6 道虚拟题），避免只做了几道题就高估
+    const prior = (firstOk + 3) / (seen + 6);
+    let p = 0; for (const q of list) p += E.qP(q, now, prior);
+    return { n: list.length, seen, cover: list.length ? seen / list.length : 0, prior, mastery: list.length ? p / list.length : 0, due, errs, mastered };
+  };
+  let cache = { t: 0, v: -1, data: null };
+  E.allStats = function (force) {
+    const now = Date.now();
+    if (!force && cache.data && cache.v === E.version && now - cache.t < 5000) return cache.data;
+    const m = {}; let score = 0, seen = 0, mastered = 0;
+    for (const k of E.kps) { const st = E.kpStat(k.key, now); m[k.key] = st; score += k.w * st.mastery; seen += st.seen; mastered += st.mastered; }
+    cache = { t: now, v: E.version, data: { kp: m, score, seen, mastered } };
+    return cache.data;
+  };
+  E.touch = function () { E.version++; };
+
+  /* ---------------- 考试倒计时与阶段 ---------------- */
+  E.daysLeft = function () {
+    const d = new Date(set().examDate + 'T09:00:00');
+    if (isNaN(d)) return null;
+    return Math.ceil((FSRS.startOfDay(d.getTime()) - FSRS.startOfDay(Date.now())) / DAY);
+  };
+  E.phase = function () {
+    const d = E.daysLeft();
+    if (d === null || d < 0) return { id: 'free', name: '自由练习', tip: '考试日期已过或未设置，请在设置中更新考试日期。' };
+    if (d > 60) return { id: 'base', name: '系统学习期', tip: '按考点“先学要点、再做真题”，每天集中攻 2–3 个考点，错题当天回炉。' };
+    if (d > 21) return { id: 'boost', name: '专项强化期', tip: '交错练习高频薄弱考点，错题按遗忘曲线滚动，每周 1 套智能模考。' };
+    if (d > 7) return { id: 'mock', name: '模考冲刺期', tip: '每 2–3 天一套限时模考，新题减量，重点清空未攻克错题。' };
+    return { id: 'final', name: '考前回顾期', tip: '只做到期复习和错题，回看高频考点要点，调整作息。' };
+  };
+  E.maxDue = function () {
+    const d = E.daysLeft();
+    if (d === null || d < 5) return null;
+    const exam = new Date(set().examDate + 'T00:00:00').getTime();
+    return exam - 3 * DAY + 4 * 3600000; // 保证考前 3 天内每道学过的题都至少再见一次
+  };
+  E.retention = function () {
+    const d = E.daysLeft();
+    const r = set().retention || 0.9;
+    return d !== null && d >= 0 && d <= 14 ? Math.max(r, 0.93) : r;
+  };
+
+  /* ---------------- 作答判分与记录 ---------------- */
+  E.grade = function (q, picked) {
+    if (!E.gradable(q)) return { gradable: false };
+    const ans = q.answer.split('').sort().join('');
+    const p = (picked || []).slice().sort().join('');
+    if (p === ans) return { gradable: true, ok: true };
+    const subset = p.length > 0 && p.split('').every(ch => ans.includes(ch));
+    return { gradable: true, ok: false, partial: subset, kind: subset ? '少选' : (E.isMulti(q) ? '错选' : '选错') };
+  };
+
+  function fastLimit(q) { return q.qtype === '判断' ? 6000 : E.isMulti(q) ? 20000 : 10000; }
+
+  /** 记录一次作答。res: {ok, unsure, partial, selfRated}；返回 {rating, card, errChange} */
+  E.record = function (q, res, ms, mode) {
+    const st = S(); const now = Date.now();
+    const prev = st.cards[q.id] || { state: 'new' };
+    const wasNew = prev.state === 'new';
+    let g;
+    if (!res.ok) g = 1;
+    else if (res.unsure) g = 2;
+    else if (prev.reps > 0 && ms > 0 && ms < fastLimit(q)) g = 4;
+    else g = 3;
+    const c = FSRS.review(prev, g, { now, retention: E.retention(), maxDue: E.maxDue() });
+    if (wasNew) { c.first = res.ok && !res.unsure ? 1 : 0; c.seenAt = now; }
+    st.cards[q.id] = c;
+
+    // 错题池（含“蒙对”）
+    const tday = today(now);
+    let e = st.err[q.id]; let change = null;
+    if (!res.ok || res.unsure) {
+      if (!e) { e = st.err[q.id] = { n: 0, g: 0, first: now, causes: {}, clear: 0, clearDay: '', done: false }; change = 'new'; }
+      else if (e.done) { e.done = false; change = 'back'; }
+      if (!res.ok) e.n++; else e.g = (e.g || 0) + 1;
+      if (res.unsure && res.ok) e.causes['蒙对'] = (e.causes['蒙对'] || 0) + 1;
+      if (res.partial) e.causes['少选'] = (e.causes['少选'] || 0) + 1;
+      e.last = now; e.lastDay = tday; e.clear = 0; e.clearDay = '';
+    } else if (e && !e.done) {
+      // 只有“在与上次出错不同的日子里”答对才计入攻克进度——避免短时记忆造成的假掌握
+      if (e.lastDay !== tday && e.clearDay !== tday) {
+        e.clear++; e.clearDay = tday; change = 'progress';
+        if (e.clear >= (set().graduate || 3)) { e.done = true; e.doneAt = now; change = 'done'; }
+      }
+    }
+
+    // 结果码：1=确定且对 2=不确定但对 0=确定但错 3=不确定且错
+    st.log.push([now, q.id, res.ok ? (res.unsure ? 2 : 1) : (res.unsure ? 3 : 0), Math.round(ms || 0), mode || '']);
+    const d = st.days[tday] = st.days[tday] || { n: 0, ok: 0, ms: 0, newN: 0 };
+    d.n++; if (res.ok) d.ok++; d.ms += Math.min(ms || 0, 300000); if (wasNew) d.newN++;
+    E.touch(); Store.save();
+    return { rating: g, card: c, errChange: change, err: e };
+  };
+  E.setCause = function (qid, cause, on) {
+    const e = S().err[qid]; if (!e) return;
+    if (on) e.causes[cause] = (e.causes[cause] || 0) + 1; else delete e.causes[cause];
+    Store.save();
+  };
+
+  /* ---------------- 今日计划 ---------------- */
+  E.newQuota = function () {
+    const s = set();
+    if (s.newPerDay > 0) return s.newPerDay;
+    const unseen = B.questions.filter(q => !S().cards[q.id] && E.gradable(q)).length;
+    const d = E.daysLeft();
+    if (d === null || d < 0) return 20;
+    if (d <= 7) return 0;
+    if (d <= 60) {
+      // 短周期：目标是考前一周前把每个题组的代表题都过一遍，同组其余题靠变式检验和错题滚动覆盖
+      const touched = new Set();
+      for (const id in S().cards) { const q = E.byId[id]; if (q) touched.add(q.group); }
+      const groupsLeft = new Set(B.questions.filter(q => E.gradable(q) && !touched.has(q.group)).map(q => q.group)).size;
+      return Math.max(15, Math.min(80, Math.ceil(groupsLeft / Math.max(1, d - 7))));
+    }
+    const span = Math.max(1, d - 21); // 长周期：留出最后 3 周做模考和复习
+    return Math.max(10, Math.min(80, Math.ceil(unseen / span)));
+  };
+  E.todayNewDone = function () { const d = S().days[today()]; return d ? d.newN : 0; };
+
+  E.dueLists = function () {
+    const end = endOfToday(); const now = Date.now();
+    const st = S(); const errDue = [], revDue = [];
+    for (const id in st.cards) {
+      const c = st.cards[id]; const q = E.byId[id];
+      if (!q || c.state === 'new' || c.due > end) continue;
+      const e = st.err[id];
+      if (e && !e.done) errDue.push(q); else revDue.push(q);
+    }
+    const r = q => FSRS.cardR(st.cards[q.id], now);
+    errDue.sort((a, b) => (st.err[b.id].n - st.err[a.id].n) || (r(a) - r(b)));
+    revDue.sort((a, b) => r(a) - r(b));
+    return { errDue, revDue };
+  };
+
+  /** 按考点优先级挑选新题：优先级 = 考频权重 × (1 − 掌握度)，代表题与高频题组优先 */
+  E.pickNew = function (n, opts) {
+    opts = opts || {};
+    if (n <= 0) return [];
+    const st = S(); const stats = E.allStats();
+    const phase = E.phase().id;
+    const focusN = opts.focus || (phase === 'base' ? 3 : 8);
+    const cand = E.kps.filter(k => k.kp !== '其他' || E.kps.length < 3).map(k => {
+      const s = stats.kp[k.key];
+      const unseen = (E.byKp[k.key] || []).filter(q => !st.cards[q.id] && E.gradable(q));
+      return { k, pri: k.w * (1 - s.mastery) * (unseen.length ? 1 : 0), unseen };
+    }).filter(x => x.unseen.length).sort((a, b) => b.pri - a.pri);
+    const top = cand.slice(0, focusN);
+    if (!top.length) return [];
+    const touchedGroups = new Set();
+    for (const id in st.cards) { const q = E.byId[id]; if (q) touchedGroups.add(q.group); }
+    const gsize = g => (E.byGroup[g] || []).length;
+    for (const t of top) {
+      t.unseen.sort((a, b) => (touchedGroups.has(a.group) - touchedGroups.has(b.group)) || (gsize(b.group) - gsize(a.group)) || (b.year - a.year));
+    }
+    // 按优先级比例分配名额
+    const sum = top.reduce((a, t) => a + t.pri, 0) || 1;
+    const picked = []; const used = new Set();
+    let quotas = top.map(t => Math.max(1, Math.round(n * t.pri / sum)));
+    let guard = 0;
+    while (picked.length < n && guard++ < 50) {
+      let added = false;
+      top.forEach((t, i) => {
+        let take = quotas[i];
+        while (take > 0 && t.unseen.length && picked.length < n) {
+          // 同一题组今天只先上一道（代表题），其余留给变式检验
+          let ix = t.unseen.findIndex(x => !used.has(x.group));
+          if (ix < 0) ix = 0;
+          const q = t.unseen.splice(ix, 1)[0];
+          picked.push(q); used.add(q.group); take--; added = true;
+          if (q.mat) for (const m of E.byMat[q.mat] || []) if (m !== q && !st.cards[m.id] && picked.length < n + 6 && !picked.includes(m)) { picked.push(m); const ix = t.unseen.indexOf(m); if (ix >= 0) t.unseen.splice(ix, 1); }
+        }
+      });
+      quotas = top.map(() => 1);
+      if (!added) break;
+    }
+    return picked;
+  };
+
+  /** 交错排列：相邻题尽量来自不同考点（材料题保持连续） */
+  E.interleave = function (list) {
+    const buckets = {}; const order = [];
+    for (const q of list) { const k = q.mat ? 'M' + q.mat : kpKey(q); if (!buckets[k]) { buckets[k] = []; order.push(k); } buckets[k].push(q); }
+    const out = []; let any = true;
+    while (any) {
+      any = false;
+      for (const k of order) {
+        if (!buckets[k].length) continue;
+        any = true;
+        if (k[0] === 'M') { out.push.apply(out, buckets[k]); buckets[k] = []; }
+        else out.push(buckets[k].shift());
+      }
+    }
+    return out;
+  };
+
+  /* ---------------- 冲刺计划 ----------------
+   * 按“距考试天数”倒排：
+   *   学习日：按考点顺序学完所有题组的代表题（主攻档与稳拿分档交替、最先安排，因为它们需要最多轮复习）；
+   *   模考日：考前 17/10/6/3 天各一套智能模考，当天不加新题；
+   *   巩固周：考前第 7 天起不再学新题组，清空错题、二刷高频题组；
+   *   最后 2 天：只看要点卡和高频错题。
+   * 计划每天根据实际进度重排；当天的任务在第一次打开时固定，做完也不会被后面的任务顶上来。
+   */
+  E.sprintOn = () => set().sprint !== false && E.daysLeft() !== null && E.daysLeft() > 0 && E.daysLeft() <= 60 && B.source !== 'sample';
+  function kpOrder() {
+    const by = t => E.kps.filter(k => k.tier === t);
+    const A = by('A').sort((a, b) => b.ppe - a.ppe), S = by('S').sort((a, b) => b.roi - a.roi);
+    const out = [];
+    while (A.length || S.length) { if (A.length) out.push(A.shift()); if (S.length) out.push(S.shift()); }
+    return out.concat(by('B').sort((a, b) => b.roi - a.roi), by('C').sort((a, b) => b.ppe - a.ppe), by('D').sort((a, b) => b.ppe - a.ppe));
+  }
+  E.kpOrder = kpOrder;
+  function touchedGroups() {
+    const t = new Set(); for (const id in S().cards) { const q = E.byId[id]; if (q && S().cards[id].state !== 'new') t.add(q.group); } return t;
+  }
+  E.sprint = function () {
+    const d = E.daysLeft();
+    if (d === null || d <= 0) return null;
+    const touched = touchedGroups();
+    const st = S();
+    const tday = today();
+    const frozen = st.sprintDay && st.sprintDay.date === tday ? st.sprintDay : null;
+    const frozenSet = new Set(frozen ? frozen.groups : []);
+    const mockOff = new Set([d - 17, d - 10, d - 6, d - 3].filter(x => x >= 1));
+    const days = [];
+    for (let off = 0; off < d; off++) {
+      const dt = new Date(); dt.setDate(dt.getDate() + off);
+      const type = off >= d - 2 ? 'final' : off >= d - 7 ? (mockOff.has(off) ? 'mock' : 'consolidate') : (mockOff.has(off) ? 'mock' : 'learn');
+      days.push({ off, date: today(dt), type, items: [], groups: [] });
+    }
+    // 剩余题组队列
+    const queue = []; const all = new Set();
+    for (const k of kpOrder()) for (const g of E.planGroups(k)) {
+      if (all.has(g)) continue; // 一个题组可能跨两个考点，只算一次
+      all.add(g);
+      if (!touched.has(g) && !frozenSet.has(g)) queue.push({ g, k });
+    }
+    const learnDays = days.filter(x => x.type === 'learn' && !(x.off === 0 && frozen));
+    const totalPlanned = all.size;
+    const cap = learnDays.length ? Math.ceil(queue.length / learnDays.length) : 0;
+    let qi = 0;
+    for (const day of learnDays) {
+      for (let i = 0; i < cap && qi < queue.length; i++, qi++) day.groups.push(queue[qi]);
+    }
+    if (frozen) days[0].groups = frozen.groups.map(g => ({ g, k: E.kpMap[E.kpKey(E.byId[E.byGroup[g][0]])] }));
+    for (const day of days) {
+      const agg = {};
+      for (const x of day.groups) { (agg[x.k.key] = agg[x.k.key] || { k: x.k, n: 0 }).n++; }
+      day.items = Object.values(agg);
+    }
+    return { days, total: totalPlanned, done: [...touched].filter(g => all.has(g)).length, left: queue.length + (frozen ? frozen.groups.filter(g => !touched.has(g) && all.has(g)).length : 0), overflow: queue.length - qi };
+  };
+  /** 今日冲刺任务（首次调用时固定下来） */
+  E.todaySprint = function () {
+    if (!E.sprintOn()) return null;
+    const st = S(); const tday = today();
+    if (!st.sprintDay || st.sprintDay.date !== tday) {
+      const sp = E.sprint();
+      const d0 = sp.days[0];
+      st.sprintDay = { date: tday, type: d0.type, groups: d0.groups.map(x => x.g) };
+      Store.save();
+    }
+    return st.sprintDay;
+  };
+  /** 代表题：题组的 canon 题（若可判分），否则最新一年的题 */
+  E.canonOf = function (g) {
+    const grp = (B.groups.find(x => x.id === g) || {});
+    const c = grp.canon && E.byId[grp.canon];
+    if (c && E.gradable(c)) return c;
+    return (E.byGroup[g] || []).map(id => E.byId[id]).filter(E.gradable).sort((a, b) => b.year - a.year)[0];
+  };
+  /** 冲刺模式下的新题：今日题组的代表题 + 主攻档高频题组的变式巩固 */
+  function sprintNew() {
+    const sd = E.todaySprint(); if (!sd) return null;
+    const st = S(); const out = []; const seen = new Set();
+    E.variantSet = new Set();
+    const touched = touchedGroups();
+    for (const g of sd.groups) {
+      if (touched.has(g)) continue;
+      const q = E.canonOf(g); if (!q || seen.has(q.id)) continue;
+      out.push(q); seen.add(q.id);
+      if (q.mat) for (const m of E.byMat[q.mat] || []) if (!st.cards[m.id] && !seen.has(m.id)) { out.push(m); seen.add(m.id); }
+    }
+    // 变式巩固：主攻档的高频题组，代表题学过 ≥2 天且答对过，就再上一道同组新题（每天最多 12 道）
+    if (sd.type !== 'final') {
+      const now = Date.now(); let v = 0;
+      const doneToday = new Set(st.log.filter(l => l[0] >= FSRS.startOfDay(now)).map(l => l[1]));
+      for (const g of touched) {
+        if (v >= 12) break;
+        const gs = E.gStat[g]; if (!gs || !gs.hot) continue;
+        const ids = E.byGroup[g] || []; const q0 = E.byId[ids[0]];
+        const k = E.kpMap[E.kpKey(q0)]; if (!k || k.tier !== 'A') continue;
+        const learned = ids.map(id => st.cards[id]).filter(c => c && c.state === 'review');
+        if (!learned.length || learned.some(c => now - c.seenAt < 2 * DAY)) continue;
+        if (ids.some(id => doneToday.has(id) && st.cards[id] && st.cards[id].seenAt >= FSRS.startOfDay(now))) continue;
+        const sib = ids.map(id => E.byId[id]).filter(q => E.gradable(q) && !st.cards[q.id] && !q.mat).sort((a, b) => b.year - a.year)[0];
+        if (sib && !seen.has(sib.id)) { E.variantSet.add(sib.id); out.push(sib); seen.add(sib.id); v++; }
+      }
+    }
+    return out;
+  }
+
+  E.todayPlan = function () {
+    const { errDue, revDue } = E.dueLists();
+    if (E.sprintOn()) {
+      const list = sprintNew();
+      return { errDue, revDue, quota: list.length + E.todayNewDone(), newLeft: list.length, sprint: E.todaySprint(), newList: list };
+    }
+    const quota = E.newQuota();
+    const newLeft = Math.max(0, quota - E.todayNewDone());
+    return { errDue, revDue, quota, newLeft };
+  };
+
+  E.buildToday = function () {
+    const p = E.todayPlan();
+    const newQs = p.newList || E.pickNew(p.newLeft);
+    const errs = p.errDue.slice(0, 40);
+    const revs = p.revDue.slice(0, 120);
+    // 先错题热身，再把复习题与新题交错
+    const rest = [];
+    const a = revs.slice(), b = E.interleave(newQs);
+    while (a.length || b.length) { if (a.length) rest.push(a.shift()); if (a.length) rest.push(a.shift()); if (b.length) rest.push(b.shift()); }
+    return { list: E.interleave(errs).concat(rest), counts: { err: errs.length, rev: revs.length, nw: newQs.length } };
+  };
+
+  /* ---------------- 各类练习组卷 ---------------- */
+  E.errorList = function (filter) {
+    const st = S(); const now = Date.now(); const end = endOfToday();
+    let ids = Object.keys(st.err).filter(id => E.byId[id] && !st.err[id].done);
+    if (filter === 'due') ids = ids.filter(id => !st.cards[id] || st.cards[id].due <= end);
+    const list = ids.map(id => E.byId[id]);
+    list.sort((a, b) => (st.err[b.id].n - st.err[a.id].n) || (FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now)));
+    return list;
+  };
+
+  E.kpList = function (key, mode) {
+    const st = S(); const now = Date.now();
+    let list = (E.byKp[key] || []).filter(E.gradable);
+    const gsize = g => (E.byGroup[g] || []).length;
+    if (mode === 'new') list = list.filter(q => !st.cards[q.id]);
+    if (mode === 'weak') list = list.filter(q => st.cards[q.id]).sort((a, b) => FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now));
+    else list.sort((a, b) => (gsize(b.group) - gsize(a.group)) || a.group.localeCompare(b.group) || (b.year - a.year));
+    return list;
+  };
+
+  /** 做错后的变式题：同题组中未做过（或最不熟）的另一道题 */
+  E.variantFor = function (q, exclude) {
+    const sib = (E.byGroup[q.group] || []).map(id => E.byId[id]).filter(x => x && x.id !== q.id && E.gradable(x) && !exclude.has(x.id) && !x.mat);
+    if (!sib.length) return null;
+    const st = S(); const now = Date.now();
+    sib.sort((a, b) => (!!st.cards[a.id] - !!st.cards[b.id]) || (FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now)) || (b.year - a.year));
+    return sib[0];
+  };
+
+  /** 摸底测评：按考频权重分层抽样，每个考点取代表题 */
+  E.buildDiagnostic = function (n) {
+    n = n || 40;
+    const out = []; const used = new Set();
+    const kps = E.kps.filter(k => k.kp !== '其他');
+    const alloc = kps.map(k => ({ k, m: Math.max(1, Math.round(n * k.w)) }));
+    for (const a of alloc) {
+      const list = (E.byKp[a.k.key] || []).filter(q => E.gradable(q) && !q.mat && q.year >= E.maxYear - 5);
+      const gsize = g => (E.byGroup[g] || []).length;
+      list.sort((x, y) => gsize(y.group) - gsize(x.group) || Math.random() - 0.5);
+      for (const q of list) { if (a.m <= 0) break; if (used.has(q.group)) continue; used.add(q.group); out.push(q); a.m--; }
+    }
+    // 按权重分配时四舍五入可能多出几题：保留高权重考点的题
+    return shuffle(out.slice(0, n));
+  };
+
+  /** 智能模考：按 2025 年起新题型结构 判断30+单选50+多选10+不定项8，按考频抽样，优先未做/不熟的题 */
+  E.buildMock = function (blue) {
+    blue = blue || { '判断': 30, '单选': 50, '多选': 10, '不定项': 8 };
+    const st = S(); const now = Date.now();
+    const minYear = E.maxYear - 8;
+    const out = []; const usedG = new Set();
+    const score = q => (st.cards[q.id] ? FSRS.cardR(st.cards[q.id], now) : -0.5) + Math.random() * 0.6 - (q.year >= E.maxYear - 3 ? 0.2 : 0);
+    // 不定项：整组材料题
+    const mats = Object.keys(E.byMat).map(m => E.byMat[m]).filter(l => l.some(q => q.qtype === '不定项') && l.every(E.gradable) && l[0].year >= minYear);
+    shuffle(mats);
+    let need = blue['不定项'] || 0;
+    for (const l of mats) { if (need <= 0) break; const k = l.filter(q => q.qtype === '不定项').length; out.push.apply(out, l.slice().sort((a, b) => a.num - b.num)); need -= k; l.forEach(q => usedG.add(q.group)); }
+    for (const t of ['判断', '单选', '多选']) {
+      const n = blue[t] || 0; if (!n) continue;
+      const pool = B.questions.filter(q => q.qtype === t && !q.mat && E.gradable(q) && q.year >= minYear);
+      const byK = {}; for (const q of pool) (byK[kpKey(q)] = byK[kpKey(q)] || []).push(q);
+      for (const k in byK) byK[k].sort((a, b) => score(a) - score(b));
+      const keys = Object.keys(byK);
+      const wsum = keys.reduce((a, k) => a + (E.kpMap[k] ? E.kpMap[k].w : 0), 0) || 1;
+      const picked = [];
+      // 按权重轮盘抽考点
+      let guard = 0;
+      while (picked.length < n && guard++ < n * 40) {
+        let r = Math.random() * wsum, key = keys[0];
+        for (const k of keys) { r -= E.kpMap[k] ? E.kpMap[k].w : 0; if (r <= 0) { key = k; break; } }
+        const l = byK[key]; if (!l || !l.length) continue;
+        const q = l.shift(); if (usedG.has(q.group)) continue;
+        usedG.add(q.group); picked.push(q);
+      }
+      out.push.apply(out, picked.sort(() => Math.random() - 0.5));
+    }
+    const order = { '判断': 0, '单选': 1, '多选': 2, '不定项': 3 };
+    return out.sort((a, b) => (a.mat ? 3 : order[a.qtype] ?? 1) - (b.mat ? 3 : order[b.qtype] ?? 1));
+  };
+
+  E.variantSet = new Set();
+
+  /* ---------------- 知识点（题组）掌握度：供思维导图着色 ----------------
+   * 没做过任何一题 → 未学；有未攻克的错题 → 最高算 55%（薄弱）；
+   * 否则 = 已做题目的平均记忆强度（FSRS 可提取概率，学习中的题算 35%）。
+   */
+  E.groupStat = function (g, now) {
+    now = now || Date.now();
+    const st = S();
+    const ids = (E.byGroup[g] || []).filter(id => E.byId[id] && E.gradable(E.byId[id]));
+    let seen = 0, p = 0, errs = 0;
+    for (const id of ids) {
+      const c = st.cards[id];
+      if (c && c.state !== 'new') { seen++; p += c.state === 'review' ? FSRS.cardR(c, now) : 0.35; }
+      if (st.err[id] && !st.err[id].done) errs++;
+    }
+    let m = seen ? p / seen : null;
+    if (m !== null && errs) m = Math.min(m, 0.55);
+    return { n: ids.length, seen, errs, mastery: m };
+  };
+  E.level = m => m === null || m === undefined ? 'none' : m >= 0.8 ? 'good' : m >= 0.6 ? 'mid' : 'bad';
+  /** 某考点的知识点（题组）列表：2018 年以来考过的，按出现场次排序 */
+  let groupKp = null, groupKpV = -1;
+  /** 题组归属的考点：组内多数题目所属的考点（并列时取最近一年的题） */
+  E.groupKp = function (g) {
+    if (!groupKp || groupKpV !== E.bankVersion) {
+      groupKp = {}; groupKpV = E.bankVersion;
+      for (const gid in E.byGroup) {
+        const c = {}; let best = null, bestN = 0, bestY = 0;
+        for (const id of E.byGroup[gid]) { const q = E.byId[id]; if (!q) continue; const k = E.kpKey(q); c[k] = (c[k] || 0) + 1; }
+        for (const id of E.byGroup[gid]) { const q = E.byId[id]; if (!q) continue; const k = E.kpKey(q); if (c[k] > bestN || (c[k] === bestN && q.year > bestY)) { best = k; bestN = c[k]; bestY = q.year; } }
+        groupKp[gid] = best;
+      }
+    }
+    return groupKp[g];
+  };
+  E.kpGroups = function (key) {
+    const gs = new Set();
+    for (const q of E.byKp[key] || []) if (q.year >= 2018 && E.gradable(q) && E.groupKp(q.group) === key) gs.add(q.group);
+    return [...gs].sort((a, b) => (E.gStat[b].since18 - E.gStat[a].since18) || (E.gStat[b].lastYear - E.gStat[a].lastYear));
+  };
+
+  /** 案例分析（不定项）专项：近年整组材料题，未做过的优先 */
+  E.caseSets = function (nSets) {
+    const st = S();
+    const sets = Object.keys(E.byMat).map(m => E.byMat[m].slice().sort((a, b) => a.num - b.num))
+      .filter(l => l.some(q => q.qtype === '不定项') && l.every(E.gradable) && l[0].year >= 2018);
+    sets.sort((a, b) => (a.filter(q => st.cards[q.id]).length - b.filter(q => st.cards[q.id]).length) || (b[0].year - a[0].year) || Math.random() - 0.5);
+    return [].concat(...sets.slice(0, nSets || 3));
+  };
+  E.caseCount = function () {
+    return Object.keys(E.byMat).filter(m => E.byMat[m].some(q => q.qtype === '不定项') && E.byMat[m][0].year >= 2018).length;
+  };
+
+  /** 按 2025 年起分值估分（多选/不定项按全对才得分保守估计） */
+  E.scoreOf = function (list, okFn) {
+    let got = 0, full = 0;
+    for (const q of list) { const p = E.points(q); full += p; if (okFn(q)) got += p; }
+    return { got, full, pct100: full ? got / full * 100 : 0 };
+  };
+
+  E.search = function (kw, limit) {
+    kw = (kw || '').trim(); if (!kw) return [];
+    const words = kw.split(/\s+/);
+    const out = [];
+    for (const q of B.questions) {
+      const text = q.stem + ' ' + q.options.join(' ') + ' ' + (q.expl || '') + ' ' + (q.concept || '');
+      if (words.every(w => text.includes(w))) { out.push(q); if (out.length >= (limit || 200)) break; }
+    }
+    return out;
+  };
+
+  /* ---------------- 统计 ---------------- */
+  E.forecast = function (days) {
+    const st = S(); const base = FSRS.startOfDay(Date.now()); const arr = new Array(days).fill(0);
+    for (const id in st.cards) {
+      const c = st.cards[id]; if (c.state === 'new') continue;
+      const d = Math.floor((c.due - base) / DAY);
+      arr[Math.max(0, Math.min(days - 1, d))] += d < days ? 1 : 0;
+    }
+    return arr;
+  };
+  E.streak = function () {
+    const st = S(); let n = 0; const t = new Date();
+    if (!st.days[today(t)]) t.setDate(t.getDate() - 1);
+    while (st.days[today(t)] && st.days[today(t)].n > 0) { n++; t.setDate(t.getDate() - 1); }
+    return n;
+  };
+  /** 信心校准：标“不确定”的题与“确定”的题各自的正确率 */
+  E.calibration = function () {
+    const c = [0, 0, 0, 0];
+    for (const l of S().log) if (c[l[2]] !== undefined) c[l[2]]++;
+    const sure = c[1] + c[0], unsure = c[2] + c[3];
+    return { sure, unsure, sureAcc: sure ? c[1] / sure : null, unsureAcc: unsure ? c[2] / unsure : null };
+  };
+
+  global.Engine = E;
+})(window);

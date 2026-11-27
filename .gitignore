@@ -1,0 +1,7 @@
+# 真题数据不随仓库发布（原项目未声明开源许可）
+data/bank.js
+data/*.data.js
+*备份*.json
+
+# 本地预览配置
+.claude/
