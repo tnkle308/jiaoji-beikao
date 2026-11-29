@@ -393,13 +393,16 @@
   function touchedGroups() {
     const t = new Set(); for (const id in S().cards) { const q = E.byId[id]; if (q && S().cards[id].state !== 'new') t.add(q.group); } return t;
   }
+  /** 当天固定下来的冲刺任务只在“排序依据”没变时有效：切换课程顺序、开关课程表后当天任务重新生成（已做过的题组不受影响） */
+  function sprintSig() { return E.courseOn() ? 'c:' + (set().courseOrder || 'video') + ':' + E.courseList().length : 'k'; }
+  function sprintFresh(sd, tday) { return !!(sd && sd.date === tday && (sd.sig || 'old') === sprintSig()); }
   E.sprint = function () {
     const d = E.daysLeft();
     if (d === null || d <= 0) return null;
     const touched = touchedGroups();
     const st = S();
     const tday = today();
-    const frozen = st.sprintDay && st.sprintDay.date === tday ? st.sprintDay : null;
+    const frozen = sprintFresh(st.sprintDay, tday) ? st.sprintDay : null;
     const frozenSet = new Set(frozen ? frozen.groups : []);
     const mockOff = new Set([d - 17, d - 10, d - 6, d - 3].filter(x => x >= 1));
     const days = [];
@@ -419,8 +422,26 @@
     const totalPlanned = all.size;
     const cap = learnDays.length ? Math.ceil(queue.length / learnDays.length) : 0;
     let qi = 0;
-    for (const day of learnDays) {
-      for (let i = 0; i < cap && qi < queue.length; i++, qi++) day.groups.push(queue[qi]);
+    const cp = E.courseOn() && learnDays.length ? E.coursePlan() : null;
+    if (cp) {
+      // 跟课走：每节课对应的题组排在上这节课的那天（已学完的课排在最近的学习日）；其余题组补到题组最少的日子
+      const target = {};
+      const setT = (c, off) => { for (const g of E.courseGroups(c)) if (!(g in target)) target[g] = off; };
+      for (const c of E.courseList()) { const s = E.courseSt()[c.id]; if (s && s.done) setT(c, 0); }
+      cp.days.forEach(day => day.items.forEach(c => setT(c, day.off)));
+      cp.left.forEach(c => setT(c, d));
+      const rest = [];
+      for (const x of queue) {
+        const t = target[x.g];
+        const day = t === undefined ? null : learnDays.find(l => l.off >= t) || learnDays[learnDays.length - 1];
+        if (day) day.groups.push(x); else rest.push(x);
+      }
+      for (const x of rest) learnDays.reduce((a, b) => b.groups.length < a.groups.length ? b : a).groups.push(x);
+      qi = queue.length;
+    } else {
+      for (const day of learnDays) {
+        for (let i = 0; i < cap && qi < queue.length; i++, qi++) day.groups.push(queue[qi]);
+      }
     }
     if (frozen) days[0].groups = frozen.groups.map(g => ({ g, k: E.kpMap[E.kpKey(E.byId[E.byGroup[g][0]])] }));
     for (const day of days) {
@@ -434,10 +455,11 @@
   E.todaySprint = function () {
     if (!E.sprintOn()) return null;
     const st = S(); const tday = today();
-    if (!st.sprintDay || st.sprintDay.date !== tday) {
+    if (!sprintFresh(st.sprintDay, tday)) {
+      st.sprintDay = null;
       const sp = E.sprint();
       const d0 = sp.days[0];
-      st.sprintDay = { date: tday, type: d0.type, groups: d0.groups.map(x => x.g) };
+      st.sprintDay = { date: tday, type: d0.type, groups: d0.groups.map(x => x.g), sig: sprintSig() };
       Store.save();
     }
     return st.sprintDay;
@@ -594,7 +616,13 @@
     return base.slice().sort((a, b) => (rank[a.key] ?? 999) - (rank[b.key] ?? 999));
   };
   /** 一节课对应的真题题组：所属考点的冲刺题组里，题组名/概念命中关键词的；命中太少就用整个考点 */
+  const cgCache = { key: '', m: {} };
   E.courseGroups = function (c) {
+    const ck = E.bankVersion + '|' + set().sprintScope;
+    if (cgCache.key !== ck) { cgCache.key = ck; cgCache.m = {}; }
+    return cgCache.m[c.id] || (cgCache.m[c.id] = courseGroupsRaw(c));
+  };
+  function courseGroupsRaw(c) {
     const re = c.kw ? new RegExp(c.kw) : null;
     const out = []; const seen = new Set();
     for (const key of c.kps) {
