@@ -284,3 +284,18 @@ table.t th { color: var(--ink3); font-weight: 500; font-size: 12px; }
 .mm-legend i.lv-bad { background: var(--bad-bg); border-color: var(--bad); } .mm-legend i.lv-none { border-style: dashed; }
 @media print { #side, #tabbar, .btn, .mm-legend + .row { display: none !important; } .mm-box { max-height: none; overflow: visible; border: 0; } }
 .num { font-variant-numeric: tabular-nums; }
+
+/* 网课课程表 */
+.card.today { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand) inset; }
+.ci { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.card > .ci:first-of-type, h2 + .ci { border-top: 0; }
+.ci-ck { display: flex; justify-content: center; padding-top: 2px; cursor: pointer; }
+.ci-ck input { width: 20px; height: 20px; accent-color: var(--brand); cursor: pointer; }
+.ci-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ci-h b { font-size: 15px; }
+.ci-m { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.ci-n { font-size: 14px; color: var(--ink2); margin-top: 6px; line-height: 1.6; }
+.ci-a { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.ci.done .ci-h b { color: var(--ink2); text-decoration: line-through; text-decoration-color: var(--line); }
+.sm-sel { font-size: 13px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+details.card > summary { cursor: pointer; list-style-position: inside; }
