@@ -66,6 +66,25 @@
     return `<div class="bar ${c}"><i style="width:${Math.max(0, Math.min(100, x * 100)).toFixed(1)}%"></i></div>`;
   }
   function kpLink(key) { return '#/kp/' + encodeURIComponent(key); }
+  /* 知识点小卡：一句话 → 表格/要点 → 记法 → 易错 → 真题信号 */
+  function cardHtml(c, opts) {
+    opts = opts || {};
+    const st = opts.stat ? E.cardStat(c) : null;
+    const lv = st ? E.level(st.mastery) : null;
+    const dot = st ? `<span class="kc-dot lv-${lv}" title="${{ good: '掌握好', mid: '一般', bad: '薄弱', none: '未学' }[lv]}${st.mastery != null ? ' ' + Math.round(st.mastery * 100) + '%' : ''} · 对应 ${st.n} 道真题"></span>` : '';
+    let body = `<div class="kc-one">${md(c.one || '')}</div>`;
+    if (c.tbl) body += `<div class="kc-tw"><table class="kc-t"><tr>${c.tbl.h.map(x => `<th>${md(x)}</th>`).join('')}</tr>${c.tbl.r.map(r => `<tr>${r.map((x, i) => `<td${i === 0 ? ' class="kc-k"' : ''}>${md(x)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+    if (c.rows) body += `<dl class="kc-rows">${c.rows.map(([a, b]) => `<dt>${md(a)}</dt><dd>${md(b)}</dd>`).join('')}</dl>`;
+    if (c.tip) body += `<div class="kc-tip">💡 ${md(c.tip)}</div>`;
+    if (c.trap) body += `<div class="kc-trap">⚠ 易错：${md(c.trap)}</div>`;
+    if (c.ask) body += `<div class="kc-ask">🎯 真题信号：${md(c.ask)}</div>`;
+    return `<div class="kc${opts.recall ? ' recall' : ''}"${opts.recall ? ' data-act="kc-reveal"' : ''}><div class="kc-h">${dot}<b>${esc(c.t)}</b>${opts.kp ? `<span class="sub">${esc(c._key.split('|')[1])}</span>` : ''}${opts.recall ? '<span class="kc-hint">先回忆，点一下看答案</span>' : ''}</div><div class="kc-b">${body}</div></div>`;
+  }
+  function kpCardsHtml(key, recall) {
+    const cs = (window.CARDS || {})[key];
+    if (!cs || !cs.length) return noteHtml(key);
+    return `<div class="kc-grid">${cs.map(c => cardHtml(c, { stat: true, recall })).join('')}</div>`;
+  }
   function noteHtml(key, compact) {
     const n = (window.KNOWLEDGE || {})[key];
     if (!n) return '<p class="muted">该考点暂无要点卡，可直接做题，解析会帮助你建立认识。</p>';
@@ -318,7 +337,9 @@
       <div class="banner info" style="font-size:14px"><b>${E.TIERS[k.tier] ? E.TIERS[k.tier].name : ''}：</b>${E.TIERS[k.tier] ? esc(E.TIERS[k.tier].desc) : ''}${k.hard >= 0.3 ? ` 本考点 ${pct(k.hard)} 是多选或案例不定项，务必做“案例分析专项”。` : ''}</div>
       ${concepts.length ? `<div class="card"><div class="row between"><h2>四川真题考过什么</h2><span class="sub">2018 年以来，按出现次数排序，点击可搜索原题</span></div><div class="chips">${concepts.map(([c, v]) => `<span class="chip" data-href="#/search/${encodeURIComponent(c)}">${esc(c)} <b>${v.n}</b><span class="sub"> · ${[...v.ys].sort().slice(-1)[0]}</span></span>`).join('')}</div></div>` : ''}
       <div class="card"><div class="row between"><h2>本考点知识导图</h2><a class="sub" href="#/map">看全部导图 →</a></div><div id="kp-mm">${mmKpHtml(key)}</div></div>
-      <div class="card"><div class="row between"><h2>要点卡</h2><span class="sub">与四川真题解析口径核对过；有出入时以真题解析为准</span></div>${noteHtml(key)}</div>
+      <div class="card"><div class="row between"><h2>知识点小卡 <span class="sub">${((window.CARDS || {})[key] || []).length} 张</span></h2><label class="sub row" style="gap:4px"><input type="checkbox" data-act="kc-recall" ${S().settings.recall ? 'checked' : ''}>回忆模式（先遮住，想一想再看）</label></div>
+        <p class="sub" style="margin-top:0">圆点颜色是这张卡对应真题的掌握情况。口径与四川真题解析一致；有出入时以真题解析为准。</p>
+        <div id="kp-cards">${kpCardsHtml(key, S().settings.recall)}</div></div>
       <div class="card"><h2>练习</h2><div class="row">
         <button class="btn pri" data-act="kp-practice" data-k="${esc(key)}" data-m="new" ${newN ? '' : 'disabled'}>练新题（${newN}）</button>
         <button class="btn" data-act="kp-practice" data-k="${esc(key)}" data-m="weak" ${weakN ? '' : 'disabled'}>巩固已学（${weakN}）</button>
@@ -395,7 +416,6 @@
       <div class="card">
       <div class="q-top">${qBadges(q)}${tag ? `<span class="badge acc">${esc(tag)}</span>` : ''}${S().err[q.id] && !S().err[q.id].done ? `<span class="badge bad">错题 ×${S().err[q.id].n || 0}</span>` : ''}
         <span style="margin-left:auto"><button class="btn sm ghost" data-act="fav" data-q="${q.id}">${S().fav[q.id] ? '★ 已收藏' : '☆ 收藏'}</button></span></div>`;
-    if (unread && a.state === 'ask') h += `<div class="notice">新考点「${esc(q.kp)}」：建议先花 2 分钟看要点。<button class="btn sm" data-act="peek-note" data-k="${esc(key)}">看要点</button></div><div style="height:10px"></div>`;
     if (q.mat && E.bank.materials[q.mat]) h += `<div class="mat">${esc(E.bank.materials[q.mat])}</div>`;
     h += `<div class="stem">${esc(q.stem)}</div>`;
     if (!E.gradable(q)) {
@@ -429,7 +449,11 @@
         h += `<div class="sub" style="margin-top:10px">错因（可多选，便于之后按错因复盘）：</div><div class="chips">${CAUSES.map(c => `<span class="chip ${e && e.causes[c] ? 'on' : ''}" data-act="cause" data-c="${c}">${c}</span>`).join('')}</div>`;
       }
       if (a.notice) h += `<div class="notice">${esc(a.notice)}</div>`;
-      h += `<details style="margin-top:10px"><summary class="sub" style="cursor:pointer">考点要点：${esc(q.kp)}</summary>${noteHtml(key)}</details>`;
+      const cs = E.cardsFor(q, 2);
+      if (cs.length) {
+        const wrongish = !r.ok || a.unsure;
+        h += `<div class="kc-feed"><div class="sub" style="margin:12px 0 6px">📌 这道题考的知识点${wrongish ? '（先看懂这张卡，再点下一题）' : ''}</div>${cardHtml(cs[0], { stat: false })}${cs[1] ? `<details style="margin-top:6px"><summary class="sub" style="cursor:pointer">相关：${esc(cs[1].t)}</summary>${cardHtml(cs[1])}</details>` : ''}<a class="sub" href="${kpLink(key)}">看「${esc(q.kp)}」全部小卡 →</a></div>`;
+      } else h += `<details style="margin-top:10px"><summary class="sub" style="cursor:pointer">考点要点：${esc(q.kp)}</summary>${noteHtml(key)}</details>`;
       h += `<div class="q-actions"><button class="btn pri" data-act="next">下一题 <span class="kbd">Enter</span></button>${q.group && (E.byGroup[q.group] || []).length > 1 ? `<a class="btn ghost" href="#/group/${encodeURIComponent(q.group)}" target="_self">看同类题组（${E.byGroup[q.group].length}）</a>` : ''}</div></div>`;
     }
     h += '</div>';
@@ -715,7 +739,7 @@
       <div class="field"><div>错题攻克标准<div class="hint">在不同的日子里连续答对几次才算攻克</div></div><div><select id="s-grad">${[2, 3, 4, 5].map(n => `<option ${s.graduate === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
       <div class="field"><div>本轮回炉间隔<div class="hint">做错后隔几题再出现</div></div><div><select id="s-gap">${[2, 3, 4, 5, 6, 8].map(n => `<option ${s.requeueGap === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
       <div class="field"><div>变式检验</div><label class="row" style="gap:6px"><input type="checkbox" id="s-var" ${s.variant ? 'checked' : ''}> 做错后推送同类题组的另一道题</label></div>
-      <div class="field"><div>先学后练</div><label class="row" style="gap:6px"><input type="checkbox" id="s-learn" ${s.learnFirst ? 'checked' : ''}> 遇到新考点时提示先看要点卡</label></div>
+      <div class="field"><div>先学后练</div><label class="row" style="gap:6px"><input type="checkbox" id="s-learn" ${s.learnFirst ? 'checked' : ''}> 每天开始做题前，先花几分钟速览今日新考点的知识框架</label></div>
       <div class="field"><div>冲刺计划<div class="hint">距考试 ≤60 天时，按题组倒排每日任务</div></div><label class="row" style="gap:6px"><input type="checkbox" id="s-sprint" ${s.sprint !== false ? 'checked' : ''}> 启用</label></div>
       <div class="field"><div>冲刺范围<div class="hint">精简：“常规覆盖”档也只学高频题组，每日任务约少三成</div></div><div><select id="s-scope"><option value="full" ${s.sprintScope !== 'lean' ? 'selected' : ''}>完整（2018 年以来全部题组）</option><option value="lean" ${s.sprintScope === 'lean' ? 'selected' : ''}>精简（时间紧时用）</option></select></div></div>
       <div class="field"><div>只用四川统考卷<div class="hint">剔除 2014 年地市自命题、旧科目试卷</div></div><label class="row" style="gap:6px"><input type="checkbox" id="s-sc" ${s.scOnly !== false ? 'checked' : ''}> 启用${E.bank.dropped ? `（已剔除 ${E.bank.dropped} 题）` : ''}</label></div>
@@ -778,6 +802,36 @@
     alert('下载失败：' + (lastErr && lastErr.message) + '\n可以手动下载 data.js 后在“设置 → 从文件导入”。');
   }
 
+  /* ================= 今日学习入口与“今日速览” ================= */
+  function startToday(skipPreview) {
+    const st = S();
+    const t = E.buildToday();
+    if (!t.list.length) { App.toast('今天没有待做的题了'); return; }
+    // 每天第一次：先速览今日新考点的知识框架，再做题
+    if (!skipPreview && st.settings.learnFirst && st.previewDay !== E.today()) {
+      const keys = [...new Set(t.list.filter(q => !st.cards[q.id]).map(q => E.kpKey(q)))].filter(k => (window.CARDS || {})[k]);
+      if (keys.length) { App._previewKeys = keys; go('#/preview'); return; }
+    }
+    const n = st.settings.chunk;
+    startSession({ title: '今日学习', kind: 'today', list: t.list.slice(0, n), rest: t.list.slice(n) });
+  }
+  routes.preview = function () {
+    const keys = App._previewKeys || [];
+    if (!keys.length) { go('#/home'); return; }
+    let h = `<h1>今日速览 <span class="sub">约 5 分钟</span></h1>
+      <div class="banner info" style="font-size:14px">先扫一眼今天要学的考点框架，<b>不用背</b>，知道有哪些知识点、各自叫什么就行。做题时遇到卡住的地方，系统会把对应的那张小卡推给你。<b>先做题、错了再看卡</b>，比一上来就背记得更牢。</div>`;
+    for (const k of keys) {
+      const kp = E.kpMap[k]; const cs = (window.CARDS || {})[k] || [];
+      h += `<div class="card"><div class="row between"><h2>${esc(kp ? kp.kp : k)} ${kp ? tierBadge(kp) : ''}</h2><a class="sub" href="${kpLink(k)}">展开全部小卡 →</a></div>
+        <div class="pv">${cs.map(c => {
+          const sk = (c.tbl ? c.tbl.r.map(r => r[0]) : (c.rows || []).map(r => r[0])).map(x => String(x).replace(/\*\*/g, '')).filter(x => x && !/^\d+$/.test(x)).slice(0, 8);
+          return `<div class="pv-i"><b>${esc(c.t)}</b><span>${md(c.one || '')}${sk.length ? `<span class="pv-sk">${sk.map(x => `<i>${esc(x)}</i>`).join('')}</span>` : ''}</span></div>`;
+        }).join('')}</div></div>`;
+    }
+    h += `<div class="row" style="margin:6px 0 30px"><button class="btn pri big" data-act="preview-done">看完了，开始做题</button></div>`;
+    $('#view').innerHTML = h;
+  };
+
   /* ================= 事件 ================= */
   document.addEventListener('click', async e => {
     const nav = e.target.closest('[data-href]');
@@ -791,10 +845,7 @@
       case 'drop-bank': if (confirm('切回示例题？已缓存的真题库将被删除（学习记录保留）。')) { await Store.bankClear(); E.init(Store.normalizeBank(window.SAMPLE_BANK)); E.bank.source = 'sample'; render(); } break;
       case 'resume': go('#/quiz'); break;
       case 'start-today': {
-        const t = E.buildToday();
-        if (!t.list.length) { App.toast('今天没有待做的题了'); break; }
-        const n = st.settings.chunk;
-        startSession({ title: '今日学习', kind: 'today', list: t.list.slice(0, n), rest: t.list.slice(n) });
+        startToday(false);
         break;
       }
       case 'continue-rest': {
@@ -816,7 +867,8 @@
         const years = [...new Set(qs.map(q => q.year))].sort();
         modal(`<div class="sub">${esc(k ? k.kp : '')}</div><h2>${esc(E.groupName[g] || '知识点')} <span class="badge ${{ good: 'ok', mid: 'warn', bad: 'bad', none: '' }[lv]}">${LV_NAME[lv]}${gs.mastery != null ? ' ' + Math.round(gs.mastery * 100) + '%' : ''}</span></h2>
           <p class="sub">共 ${gs.n} 道真题（已做 ${gs.seen}）${gs.errs ? ` · <span style="color:var(--bad)">未攻克错题 ${gs.errs}</span>` : ''} · 2018 年以来考过 ${gst.since18} 场 · 考过的年份：${years.join('、')}</p>
-          <div class="card" style="margin:10px 0">${qStatic(qs[0], true)}</div>
+          ${(() => { const c = E.cardsFor(qs.find(E.gradable) || qs[0], 1)[0]; return c ? cardHtml(c, { stat: true }) : ''; })()}
+          <details style="margin:10px 0"><summary class="sub" style="cursor:pointer">看一道最近的真题</summary><div class="card" style="margin:8px 0 0">${qStatic(qs[0], true)}</div></details>
           <div class="q-actions"><button class="btn pri" data-act="group-practice" data-g="${esc(g)}">练这个知识点（${qs.filter(E.gradable).length} 题）</button><a class="btn" href="#/group/${encodeURIComponent(g)}" data-act="close-modal-go">看全部同类题</a>${k ? `<a class="btn ghost" href="${kpLink(k.key)}" data-act="close-modal-go">考点要点卡</a>` : ''}</div>`);
         break;
       }
@@ -898,6 +950,13 @@
       }
       case 'cause': { const q = curQ(); const e2 = st.err[q.id]; if (!e2) break; const c = el.dataset.c; E.setCause(q.id, c, !e2.causes[c]); el.classList.toggle('on'); break; }
       case 'fav': { const id = el.dataset.q; if (st.fav[id]) delete st.fav[id]; else st.fav[id] = Date.now(); Store.save(); el.textContent = st.fav[id] ? '★ 已收藏' : '☆ 收藏'; break; }
+      case 'kc-reveal': { el.classList.remove('recall'); el.removeAttribute('data-act'); const hint = el.querySelector('.kc-hint'); if (hint) hint.remove(); break; }
+      case 'kc-recall': {
+        st.settings.recall = el.checked; Store.save();
+        const box = $('#kp-cards'); if (box) box.innerHTML = kpCardsHtml(decodeURIComponent(location.hash.slice(5)), el.checked);
+        break;
+      }
+      case 'preview-done': st.previewDay = E.today(); Store.save(); startToday(true); break;
       case 'peek-note': modal(`<h2>${esc(E.kpMap[el.dataset.k].kp)} · 要点</h2>${noteHtml(el.dataset.k)}<div class="q-actions"><button class="btn pri" data-act="close-modal">看完了，开始做题</button></div>`); st.kpRead[el.dataset.k] = Date.now(); Store.save(); break;
       case 'show-q': { const q = E.byId[el.dataset.q]; modal(qStatic(q, true) + `<div class="q-actions"><a class="btn sm" href="${kpLink(E.kpKey(q))}" data-act="close-modal-go">去考点</a></div>`); break; }
       case 'close-modal-go': closeModal(); break;

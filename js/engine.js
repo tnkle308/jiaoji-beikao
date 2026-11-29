@@ -625,6 +625,61 @@
     return [...gs].sort((a, b) => (E.gStat[b].since18 - E.gStat[a].since18) || (E.gStat[b].lastYear - E.gStat[a].lastYear));
   };
 
+  /* ---------------- 题目 → 知识点小卡 匹配 ----------------
+   * 关键词出现在“本题考查……”、题组名、概念标签里权重高，出现在题干选项里次之，解析里最低；同考点的卡加分。
+   */
+  const cardCache = {}; let cardCacheV = -1;
+  E.allCards = function () {
+    const out = []; const C = global.CARDS || {};
+    for (const key in C) C[key].forEach((c, i) => { c._key = key; c._id = key + '#' + i; out.push(c); });
+    return out;
+  };
+  function focusText(q) {
+    const m = (q.expl || '').match(/本题考查([^。；;]{1,60})/);
+    return [m ? m[1] : '', q.concept || '', E.groupName[q.group] || ''].join(' ');
+  }
+  function scoreCard(c, hi, mid, lo) {
+    let s = 0;
+    const keys = c.k.concat([c.t]);
+    for (const k of keys) {
+      if (!k) continue;
+      if (hi.includes(k)) s += 3; else if (mid.includes(k)) s += 1; else if (lo.includes(k)) s += 0.4;
+    }
+    return s;
+  }
+  E.cardsFor = function (q, limit) {
+    if (cardCacheV !== E.bankVersion) { for (const k in cardCache) delete cardCache[k]; cardCacheV = E.bankVersion; E.allCards(); }
+    const ck = q.id + ':' + (limit || 2);
+    if (cardCache[ck]) return cardCache[ck];
+    const C = global.CARDS || {}; const key = kpKey(q);
+    const hi = focusText(q), mid = q.stem + ' ' + q.options.join(' '), lo = (q.expl || '').slice(0, 400);
+    const score = (c, bonus) => ({ c, s: scoreCard(c, hi, mid, lo) * bonus });
+    let list = (C[key] || []).map(c => score(c, 1.3)).filter(x => x.s >= 1.5);
+    if (!list.length || list[0].s < 3) {
+      for (const k2 in C) if (k2 !== key) for (const c of C[k2]) { const x = score(c, 1); if (x.s >= 3) list.push(x); }
+    }
+    list.sort((a, b) => b.s - a.s);
+    const out = list.slice(0, limit || 2).map(x => x.c);
+    cardCache[ck] = out;
+    return out;
+  };
+  /** 每张小卡对应的真题（取每题最匹配的一张），用于小卡掌握度 */
+  let cardQ = null, cardQV = -1;
+  E.cardQuestions = function (c) {
+    if (!cardQ || cardQV !== E.bankVersion) {
+      cardQ = {}; cardQV = E.bankVersion;
+      for (const q of B.questions) { if (!E.gradable(q)) continue; const top = E.cardsFor(q, 1)[0]; if (top) (cardQ[top._id] = cardQ[top._id] || []).push(q.id); }
+    }
+    return cardQ[c._id] || [];
+  };
+  E.cardStat = function (c) {
+    const st = S(); const now = Date.now();
+    const ids = E.cardQuestions(c); let seen = 0, p = 0, errs = 0;
+    for (const id of ids) { const cd = st.cards[id]; if (cd && cd.state !== 'new') { seen++; p += cd.state === 'review' ? FSRS.cardR(cd, now) : 0.35; } if (st.err[id] && !st.err[id].done) errs++; }
+    let m = seen ? p / seen : null; if (m !== null && errs) m = Math.min(m, 0.55);
+    return { n: ids.length, seen, errs, mastery: m };
+  };
+
   /** 案例分析（不定项）专项：近年整组材料题，未做过的优先 */
   E.caseSets = function (nSets) {
     const st = S();
