@@ -15,6 +15,7 @@
     scOnly: true,                // 只用四川全省统考试卷
     sprint: true,                // 距考试 ≤60 天时启用冲刺计划
     course: true,                // 按网课课程表安排每天的新课
+    courseOrder: 'video',        // video 按讲次顺序（三科交替）/ value 按分值排
     minWd: 240, minWe: 480,      // 工作日 / 周末每天可用于备考的分钟数
     psyVideo: false,             // 教心视频是否已上传（没上传时用课件自学）
     theme: 'auto'

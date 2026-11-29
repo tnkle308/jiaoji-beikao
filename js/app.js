@@ -305,12 +305,13 @@
     const cp = E.coursePlan();
     if (!cp) { $('#view').innerHTML = h + `<div class="card">${s.course === false ? '课程表已在设置里关闭。' : '请先在设置里填写考试日期。'}</div>`; return; }
     const avail = cp.days.reduce((a, d) => a + d.budget, 0);
-    h += `<p class="sub">共 ${cp.total} 节：教育学 23 讲、法律 12 讲、教心 10 讲${s.psyVideo ? '' : '（课件已有，视频待上传）'}，加上网课还没讲到的 10 个考点自学块。<b>不按课程编号，按“分值 × 复现率 ÷ 时长”排</b>，最值钱的先学，留出最多轮复习。考前 7 天不再学新课。</p>
+    h += `<p class="sub">共 ${cp.total} 节：教育学 23 讲、法律 12 讲、教心 10 讲${s.psyVideo ? '' : '（课件已有，视频待上传）'}，加上网课还没讲到的 10 个考点自学块。${s.courseOrder === 'value' ? '<b>按“分值 × 复现率 ÷ 时长”排</b>，最值钱的先学，留出最多轮复习。' : '<b>按视频顺序学</b>：每科从第 1 讲往后看，三科交替推进、差不多同时学完；网课没讲到的教心考点（学习动机等）接在教心第 10 讲后面。每节课看得多细仍按分值定。'}考前 7 天不再学新课。</p>
       <div class="card"><div class="row between"><h2>进度</h2><span class="sub">已学 ${cp.done}/${cp.total}</span></div>${bar(cp.done / cp.total, 'cover')}
         <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap">
           <label class="sub row" style="gap:4px">工作日每天可用<input type="number" id="c-wd" min="60" max="900" step="10" value="${s.minWd}" style="width:76px">分钟</label>
           <label class="sub row" style="gap:4px">周末<input type="number" id="c-we" min="60" max="900" step="10" value="${s.minWe}" style="width:76px">分钟</label>
-          <label class="sub row" style="gap:4px"><input type="checkbox" id="c-psy" ${s.psyVideo ? 'checked' : ''}>教心视频已上传</label></div>
+          <label class="sub row" style="gap:4px"><input type="checkbox" id="c-psy" ${s.psyVideo ? 'checked' : ''}>教心视频已上传</label>
+          <label class="sub row" style="gap:4px">顺序<select id="c-order" class="sm-sel"><option value="video" ${s.courseOrder !== 'value' ? 'selected' : ''}>按视频顺序</option><option value="value" ${s.courseOrder === 'value' ? 'selected' : ''}>按分值（最值钱的先学）</option></select></label></div>
         <p class="sub" style="margin:8px 0 0">每天 55% 的时间给网课和自学，45% 留给刷题和复习（模考日只留 25% 给网课）。剩下的课约需 <b>${Math.round(cp.need / 60)} 小时</b>，学新课的 ${cp.days.length} 天里可用约 <b>${Math.round(avail / 60)} 小时</b>。</p>
         ${cp.compressed.size ? `<div class="notice" style="margin-top:8px">时间不够，已把 ${cp.compressed.size} 节不太值钱的课自动降了一档（标着“已压缩”）。多挤出时间、调高上面的分钟数，就会自动恢复。</div>` : ''}
         ${cp.left.length ? `<div class="notice" style="margin-top:8px;border-color:var(--bad)">压缩后仍有 ${cp.left.length} 节排不进考前 7 天之前：${cp.left.map(c => esc(c.title)).join('、')}。要么增加每天的时间，要么接受这些只刷题不看课。</div>` : ''}
@@ -334,6 +335,7 @@
     const bindN = (id, key) => $('#' + id).addEventListener('change', e => { s[key] = Math.max(60, Math.min(900, +e.target.value || 240)); st.sprintDay = st.sprintDay && st.sprintDay.date === E.today() ? st.sprintDay : null; Store.save(); E.touch(); routes.course(); });
     bindN('c-wd', 'minWd'); bindN('c-we', 'minWe');
     $('#c-psy').addEventListener('change', e => { s.psyVideo = e.target.checked; Store.save(); E.touch(); routes.course(); });
+    $('#c-order').addEventListener('change', e => { s.courseOrder = e.target.value; Store.save(); E.touch(); routes.course(); });
   };
   function homeCourseHtml() {
     const cp = E.coursePlan(); if (!cp) return '';

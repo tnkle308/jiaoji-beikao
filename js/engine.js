@@ -494,7 +494,36 @@
     self: { name: '自学', how: '看考点小卡 + 刷真题，错了看推送的小卡' }
   };
   E.courseOn = () => set().course !== false && (window.COURSE || []).length > 0 && E.daysLeft() !== null && E.daysLeft() > 0;
-  E.courseList = () => window.COURSE || [];
+  /** 课程的价值排名：data/course.js 的数组顺序（分值 × 复现率 ÷ 时长），压缩时从排名最低的开始 */
+  E.courseRank = c => (window.COURSE || []).indexOf(c);
+  /**
+   * 学习顺序。
+   * 'video'（默认）：各科按讲次顺序，三科交替推进，按剩余时长比例穿插，保证三科差不多同时学完；
+   *   网课没讲到的教心考点（学习动机等自学块）接在教心第 10 讲后面，课堂管理接在教育学第 22 讲后面，时政放最后一天。
+   * 'value'：完全按价值排名。
+   */
+  let orderCache = { key: '', list: null };
+  E.courseList = function () {
+    const all = window.COURSE || [];
+    if (set().courseOrder === 'value') return all;
+    const key = all.length + '|' + !!set().psyVideo;
+    if (orderCache.key === key) return orderCache.list;
+    const byN = sub => all.filter(c => c.sub === sub).sort((a, b) => a.n - b.n);
+    const edu = byN('教育学'), law = byN('法律'), psy = byN('教心');
+    const selfs = all.filter(c => c.sub === '自学' && !c.late);
+    const cm = selfs.find(c => c.kps.some(k => k.startsWith('德育与班级管理|')));
+    if (cm) { const i = edu.findIndex(c => c.n === 22); edu.splice(i + 1, 0, cm); }
+    for (const c of selfs) if (c !== cm) psy.push(c);
+    const streams = [edu, law, psy].map(q => ({ q, i: 0, used: 0, total: q.reduce((a, c) => a + E.courseMins(c), 0) || 1 }));
+    const out = [];
+    while (streams.some(s => s.i < s.q.length)) {
+      const s = streams.filter(s => s.i < s.q.length).sort((a, b) => (a.used + E.courseMins(a.q[a.i]) / 2) / a.total - (b.used + E.courseMins(b.q[b.i]) / 2) / b.total)[0];
+      const c = s.q[s.i++]; s.used += E.courseMins(c); out.push(c);
+    }
+    for (const c of all) if (c.late) out.push(c);
+    orderCache = { key, list: out };
+    return out;
+  };
   E.courseById = id => E.courseList().find(c => c.id === id);
   E.courseSt = () => (S().course = S().course || {});
   E.hasVideo = c => c.sub === '自学' ? false : c.sub === '教心' ? !!set().psyVideo : true;
@@ -539,7 +568,7 @@
     }
     let res = fill();
     const compressed = [];
-    const rev = todo.slice().reverse().filter(c => c.sub !== '自学' && !userMode(c.id));
+    const rev = todo.filter(c => c.sub !== '自学' && !userMode(c.id)).sort((a, b) => E.courseRank(b) - E.courseRank(a));
     for (const [from, to] of [['fast', 'test'], ['test', 'book'], ['deep', 'fast']]) {
       for (const c of rev) {
         if (!res.left.length) break;
