@@ -140,15 +140,15 @@
         <div class="row between"><div><div class="sub">距四川公招笔试 ${set.examDateConfirmed ? '' : '<a href="#/settings" class="badge warn">预估日期</a>'}</div>
         <div class="count">${d == null ? '—' : d < 0 ? '已结束' : d + ' <span style="font-size:18px">天</span>'}</div><div class="sub">${esc(set.examDate)}</div></div>
         <div style="text-align:right"><span class="badge brand">${sd ? '冲刺期' : ph.name}</span></div></div>
-        ${sp ? `<div style="margin-top:12px"><div class="row between sub"><span>真题题组进度</span><span class="num">${sp.total - sp.left}/${sp.total}</span></div>${bar((sp.total - sp.left) / Math.max(1, sp.total), 'cover')}
-          ${sp.overflow > 0 ? `<div class="sub" style="color:var(--bad);margin-top:4px">进度落后：还有 ${sp.overflow} 个题组排不进学习日，建议在设置里改成“精简范围”</div>` : ''}</div>` : `<p class="sub" style="margin:10px 0 0">${esc(ph.tip)}</p>`}
+        ${sp ? `<div style="margin-top:12px"><div class="row between sub"><span>${sp.unit === 'q' ? '真题进度（每讲全部真题）' : '真题题组进度'}</span><span class="num">${sp.total - sp.left}/${sp.total}</span></div>${bar((sp.total - sp.left) / Math.max(1, sp.total), 'cover')}
+          ${sp.overflow > 0 ? `<div class="sub" style="color:var(--bad);margin-top:4px">进度落后：还有 ${sp.overflow} ${sp.unit === 'q' ? '道题' : '个题组'}排不进学习日，建议在设置里改成“精简范围”</div>` : ''}</div>` : `<p class="sub" style="margin:10px 0 0">${esc(ph.tip)}</p>`}
         <div style="margin-top:10px"><a href="#/plan" class="btn sm">查看冲刺日历与真题分析</a></div>
       </div>
       <div class="card">
         <h2>今日任务 <span class="sub">约 ${mins} 分钟</span></h2>
         <div class="plan-line"><span>错题滚动 <span class="sub">到期未攻克</span></span><b>${plan.errDue.length}</b></div>
         <div class="plan-line"><span>到期复习 <span class="sub">按遗忘曲线</span></span><b>${plan.revDue.length}</b></div>
-        <div class="plan-line"><span>${sd ? '新题组代表题 <span class="sub">含变式巩固</span>' : `新题 <span class="sub">今日配额 ${plan.quota}</span>`}</span><b>${plan.newLeft}</b></div>
+        <div class="plan-line"><span>${sd ? (sd.unit === 'q' ? '今天网课的真题 <span class="sub">还没刷完的</span>' : '新题组代表题 <span class="sub">含变式巩固</span>') : `新题 <span class="sub">今日配额 ${plan.quota}</span>`}</span><b>${plan.newLeft}</b></div>
         ${focus}
         <div style="margin-top:12px">${nothing ? '<div class="muted">今日任务已完成 ✓ 可以做一组“案例分析专项”或回看要点卡。</div>' : '<button class="btn pri big" data-act="start-today" style="width:100%">开始今日学习</button>'}</div>
         <div class="sub" style="margin-top:8px">今日已做 ${todayD.n} 题，正确率 ${todayD.n ? pct(todayD.ok / todayD.n) : '—'}</div>
@@ -284,7 +284,7 @@
       <label class="ci-ck" title="学完了打勾"><input type="checkbox" data-act="course-done" data-id="${c.id}" ${cs.done ? 'checked' : ''}></label>
       <div class="ci-b">
         <div class="ci-h"><span class="badge ${SUB_CLS[c.sub]}">${c.sub}${c.n ? ' ' + c.n : ''}</span><b>${esc(c.title)}</b></div>
-        <div class="ci-m">${c.sub === '自学' ? '' : `<span class="badge ${MODE_CLS[mode]}">${M.name}</span>`}${comp ? '<span class="badge" title="时间不够，系统自动降了一档">已压缩</span>' : ''}<span class="sub">约 ${E.courseMins(c, mode)} 分钟 · ${esc(how)}</span></div>
+        <div class="ci-m">${c.sub === '自学' ? '' : `<span class="badge ${MODE_CLS[mode]}">${M.name}</span>`}${comp ? '<span class="badge" title="时间不够，系统自动降了一档">已压缩</span>' : ''}<span class="sub">${c.sub === '自学' ? '' : '看课'}约 ${E.courseMins(c, mode)} 分钟${pg.n > pg.done ? ` + 本讲真题 ${pg.n - pg.done} 道约 ${E.courseQuizMins(c)} 分钟` : ''} · ${esc(how)}</span></div>
         ${opts.brief ? '' : `<div class="ci-n">${esc(c.note || '')}</div>`}
         <div class="ci-a"><button class="btn sm ${cs.done || mode === 'test' ? 'pri' : ''}" data-act="course-quiz" data-id="${c.id}">${pg.done < pg.n ? `刷本节真题 ${pg.done}/${pg.n}` : '复习本节真题 ✓'}</button>${pdfBtns(c)}${opts.brief ? '' : modeSel}${c.dir && !opts.brief && !hasPdf(c) ? `<span class="sub">课件：${esc(c.dir)}</span>` : ''}</div>
       </div></div>`;
@@ -315,7 +315,7 @@
     const stats = E.allStats();
     return `<div class="card"><h2>冲 85+ 要做到什么</h2>
       <table class="t"><tr><th>题型</th><th class="right">满分</th><th class="right">85 分要拿</th><th>怎么练</th></tr>
-        <tr><td>判断 30 + 单选 50</td><td class="right num">68</td><td class="right num"><b>≥ 61</b>（约 90%）</td><td class="sub">基本盘。约 7 成是老题组换问法：每个题组的代表题都要做过，再按遗忘曲线复习</td></tr>
+        <tr><td>判断 30 + 单选 50</td><td class="right num">68</td><td class="right num"><b>≥ 61</b>（约 90%）</td><td class="sub">基本盘。约 7 成是老题组换问法：每讲对应的历年真题全部做一遍，再按遗忘曲线复习</td></tr>
         <tr><td>多选 10 题</td><td class="right num">16</td><td class="right num"><b>≥ 11</b>（对 7 题）</td><td class="sub">全对才得分（保守算）。师德、法规、教学方法这类“逐项对应”的题，错了必看小卡</td></tr>
         <tr><td>案例不定项 8 题</td><td class="right num">16</td><td class="right num"><b>≥ 13</b>（对 6–7 题）</td><td class="sub">学习动机、班级管理、伤害事故是主力。巩固周每天一组“案例分析专项”</td></tr></table>
       <p class="sub" style="margin:8px 0 0">现在的预测分数：<b>${(stats.score * 100).toFixed(0)}</b>（按每个考点的掌握度和分值估算，做题越多越准）。时政每场约 5 分，复现率低，按 3 分预期，不要把希望押在它上面。</p></div>`;
@@ -334,21 +334,21 @@
           <label class="sub row" style="gap:4px">周末<input type="number" id="c-we" min="60" max="900" step="10" value="${s.minWe}" style="width:76px">分钟</label>
           <label class="sub row" style="gap:4px"><input type="checkbox" id="c-psy" ${s.psyVideo ? 'checked' : ''}>教心视频已上传</label>
           <label class="sub row" style="gap:4px">顺序<select id="c-order" class="sm-sel"><option value="video" ${s.courseOrder !== 'value' ? 'selected' : ''}>按视频顺序</option><option value="value" ${s.courseOrder === 'value' ? 'selected' : ''}>按分值（最值钱的先学）</option></select></label></div>
-        <p class="sub" style="margin:8px 0 0">每天 55% 的时间给网课和自学，45% 留给刷题和复习（模考日只留 25% 给网课）。剩下的课约需 <b>${Math.round(cp.need / 60)} 小时</b>，学新课的 ${cp.days.length} 天里可用约 <b>${Math.round(avail / 60)} 小时</b>。</p>
+        <p class="sub" style="margin:8px 0 0">每讲对应的全部真题都要做（共 ${E.courseList().reduce((a, c) => a + E.courseQs(c).length, 0)} 道，每道题都归到了它所属的那一讲）。每天 ${Math.round(E.COURSE_SHARE * 100)}% 的时间给“看课 + 刷本讲真题”，其余留给错题滚动和到期复习（模考日只留 ${Math.round(E.COURSE_SHARE_MOCK * 100)}%）。剩下的课和题约需 <b>${Math.round(cp.need / 60)} 小时</b>，学新课的 ${cp.days.length} 天里可用约 <b>${Math.round(avail / 60)} 小时</b>。</p>
         ${cp.compressed.size ? `<div class="notice" style="margin-top:8px">时间不够，已把 ${cp.compressed.size} 节不太值钱的课自动降了一档（标着“已压缩”）。多挤出时间、调高上面的分钟数，就会自动恢复。</div>` : ''}
         ${cp.left.length ? `<div class="notice" style="margin-top:8px;border-color:var(--bad)">压缩后仍有 ${cp.left.length} 节排不进考前 7 天之前：${cp.left.map(c => esc(c.title)).join('、')}。要么增加每天的时间，要么接受这些只刷题不看课。</div>` : ''}
       </div>
       <div class="card"><h2>每天怎么学</h2><ol class="sub" style="margin:0;padding-left:20px;line-height:1.9">
         <li><b>看课 / 自学</b>：照下面的日程。“精看”1.5 倍速，课上的题暂停自己做；“快看”2 倍速；“先测后看”先刷本节真题，正确率 ≥85% 就只读背书版。</li>
-        <li><b>刷本节真题</b>：看完马上点“刷本节真题”。每个题组先上一道代表题，错了看推送的小卡。</li>
-        <li><b>今日学习</b>（首页）：错题滚动 + 到期复习 + 补齐已学课程剩下的题组。这一步每天都不能断，它决定你考场上还记不记得。</li></ol></div>`;
+        <li><b>刷本节真题</b>：看完马上点“刷本节真题”，把这一讲对应的历年真题<b>全部</b>做完（按“每组题数”分批，可以分几次）。先上各题组的代表题，再上同组的其他问法。错了看推送的小卡。</li>
+        <li><b>今日学习</b>（首页）：前几天错的题 + 到期复习 + 今天的课还没刷完的题。今天做错的题今天不再重复，<b>明天起</b>才滚动。这一步每天都不能断，它决定你考场上还记不记得。</li></ol></div>`;
     h += filesCardHtml();
     h += courseTargetHtml();
     for (const day of cp.days) {
       if (!day.items.length && day.off > 0) continue;
       const isToday = day.off === 0;
       const items = isToday ? cp.doneToday.concat(day.items) : day.items;
-      h += `<div class="card${isToday ? ' today' : ''}"><div class="row between"><h2>${day.date.slice(5)} ${wdOf(day.date)}${isToday ? ' · 今天' : ''}${day.mock ? ' <span class="badge acc">模考日</span>' : ''}</h2><span class="sub">网课约 ${Math.round(day.used)} 分钟 / 计划 ${day.budget}</span></div>
+      h += `<div class="card${isToday ? ' today' : ''}"><div class="row between"><h2>${day.date.slice(5)} ${wdOf(day.date)}${isToday ? ' · 今天' : ''}${day.mock ? ' <span class="badge acc">模考日</span>' : ''}</h2><span class="sub">看课 + 刷题约 ${Math.round(day.used)} 分钟 / 计划 ${day.budget}</span></div>
         ${items.length ? items.map(c => courseItemHtml(c, cp)).join('') : '<div class="muted">今天的课都学完了 ✓</div>'}</div>`;
     }
     if (cp.left.length) h += `<div class="card"><h2>排不下的课</h2>${cp.left.map(c => courseItemHtml(c, cp)).join('')}</div>`;
@@ -377,7 +377,7 @@
     const items = cp.doneToday.concat(d0.items);
     if (!items.length) return '';
     const left = d0.items.length;
-    return `<div class="card"><div class="row between"><h2>今日网课 <span class="sub">${left ? `还剩 ${left} 节 · 约 ${d0.items.reduce((a, c) => a + E.courseMins(c, E.courseMode(c, cp)), 0)} 分钟` : '已学完 ✓'}</span></h2><a class="sub" href="#/course">完整课程表 →</a></div>
+    return `<div class="card"><div class="row between"><h2>今日网课 <span class="sub">${left ? `还剩 ${left} 节 · 看课和刷题约 ${d0.items.reduce((a, c) => a + E.courseMins(c, E.courseMode(c, cp)) + E.courseQuizMins(c), 0)} 分钟` : '已学完 ✓'}</span></h2><a class="sub" href="#/course">完整课程表 →</a></div>
       ${items.map(c => courseItemHtml(c, cp, { brief: true })).join('')}
       <p class="sub" style="margin:6px 0 0">看完一节就点“刷本节真题”，最后再做下面的“今日学习”（错题和复习）。</p></div>`;
   }
@@ -391,15 +391,16 @@
     const cp = E.coursePlan(); let cpd = null;
     if (cp) { cpd = {}; cp.days.forEach(d => { cpd[d.date] = (d.off === 0 ? cp.doneToday : []).concat(d.items); }); }
     let h = `<h1>冲刺计划</h1>`;
-    if (cp) h += `<div class="banner info" style="font-size:14px">新题组的顺序已经跟网课课程表对齐：看完哪节课，就先补那节课对应考点的题组。<a href="#/course">看课程表 →</a></div>`;
+    if (cp) h += `<div class="banner info" style="font-size:14px">新题已经跟网课课程表对齐：哪天上哪一讲，那天就做这一讲对应的全部真题（共 ${sp ? sp.total : ''} 道，每道题都归到了某一讲）。<a href="#/course">看课程表 →</a></div>`;
     if (!sp) { $('#view').innerHTML = h + '<div class="card">请先在设置中填写考试日期。</div>'; return; }
     if (E.bank.source === 'sample') h += `<div class="banner">冲刺计划基于四川真题库生成，请先导入真题库。<button class="btn sm pri" data-act="fetch-bank">一键获取</button></div>`;
     h += `<div class="card"><h2>思路</h2><div class="sub">
       <p style="margin-top:0">近 4 年（${E.bank.exams.filter(e => e.year >= E.maxYear - 3).length} 场）的四川统考里，<b>${pct(E.repeatRate)}</b> 的题所属的题组在更早的考试中出现过。也就是说，<b>把历年真题的每个题组吃透，就能覆盖约 7 成考题</b>。剩下约 3 成是新题，要靠考点理解和临场判断。</p>
-      <p>所以计划是：先在 ${sp.days.filter(x => x.type === 'learn').length} 个学习日里把 ${sp.total} 个题组的代表题各学一遍。分值最大、最容易错的“主攻”考点排在最前面，这样它们有最多轮复习。之后每天按遗忘曲线复习，做错的题滚动回炉，主攻考点的高频题组还会追加同组变式题。考前第 7 天起停止学新题组，安排 4 套限时模考，并把错题清零。</p>
+      ${sp.unit === 'q' ? `<p>所以计划是：跟着网课，在 ${sp.days.filter(x => x.type === 'learn').length} 个学习日里把 ${sp.total} 道四川统考真题全部做一遍——每道题都按课件内容归到了它所属的那一讲，上完哪一讲就做那一讲的全部真题。之后每天按遗忘曲线复习；做错的题当天不再重复，从第二天起滚动，在不同的日子里连续答对才算攻克。考前第 7 天起停止学新课，安排 4 套限时模考，并把错题清零。</p>`
+      : `<p>所以计划是：先在 ${sp.days.filter(x => x.type === 'learn').length} 个学习日里把 ${sp.total} 个题组的代表题各学一遍。分值最大、最容易错的“主攻”考点排在最前面，这样它们有最多轮复习。之后每天按遗忘曲线复习，做错的题从第二天起滚动，主攻考点的高频题组还会追加同组变式题。考前第 7 天起停止学新题组，安排 4 套限时模考，并把错题清零。</p>`}
       <p style="margin-bottom:0">分值按 2025 年起的结构估算：判断 30×0.6、单选 50×1、多选 10×1.6、案例不定项 8×2。多选和不定项是否给少选分，公告没有写明，这里按全对才得分保守计算。</p></div></div>`;
     h += `<div class="card"><div class="row between"><h2>日历</h2><span class="sub">每天根据实际进度自动重排</span></div><table class="t">
-      <tr><th>日期</th><th>类型</th>${cpd ? '<th>网课</th>' : ''}<th>新题组</th><th class="right">个数</th></tr>
+      <tr><th>日期</th><th>类型</th>${cpd ? '<th>网课</th>' : ''}<th>${sp.unit === 'q' ? '新题（按考点）' : '新题组'}</th><th class="right">${sp.unit === 'q' ? '题数' : '个数'}</th></tr>
       ${sp.days.map((x, i) => `<tr${i === 0 ? ' style="background:var(--brand2)"' : ''}><td class="num" style="white-space:nowrap">${x.date.slice(5)}${i === 0 ? ' 今天' : ''}</td><td><span class="badge ${typeCls[x.type]}">${typeName[x.type]}</span></td>${cpd ? `<td class="sub">${(cpd[x.date] || []).map(c => `<a href="#/course">${esc(c.sub === '自学' ? '自学·' + c.title : c.sub + c.n + ' ' + c.title)}</a>`).join('<br>')}</td>` : ''}
         <td>${x.type === 'learn' ? x.items.sort((a, b) => b.n - a.n).map(it => `<a href="${kpLink(it.k.key)}">${esc(it.k.kp)}</a><span class="sub">×${it.n}</span>`).join('、') : x.type === 'mock' ? '限时智能模考 + 清理错题' : x.type === 'consolidate' ? '错题清零 · 二刷高频题组 · 案例分析专项' : '只看要点卡和到期复习'}</td>
         <td class="right num">${x.groups.length || ''}</td></tr>`).join('')}
@@ -607,14 +608,8 @@
       const v = E.variantFor(q, exclude);
       if (v) { session.queue.splice(session.i + 1, 0, v.id); shiftTags(session.i + 1); session.tags[session.i + 1] = '变式检验'; notes.push('下一题是同类变式题，检验是否真正理解'); }
     }
-    // 本轮回炉：间隔几题后同一题再出现（每题本轮最多回炉 2 次）
-    const n = session.requeued[q.id] || 0;
-    if (n < 2 && session.kind !== 'exam') {
-      const pos = Math.min(session.queue.length, session.i + 1 + (set.requeueGap || 4) + (notes.length ? 1 : 0));
-      session.queue.splice(pos, 0, q.id); shiftTags(pos); session.tags[pos] = '回炉';
-      session.requeued[q.id] = n + 1;
-      notes.push(`${set.requeueGap} 题后本题会再出现一次`);
-    }
+    // 原题当天不再出现（刚看过答案，再做只是在背答案），从明天开始滚动
+    notes.push('本题明天起进入错题滚动，今天不再重复');
     const a = session.ans[q.id + '#' + session.i];
     if (notes.length) a.notice = (a.notice ? a.notice + '；' : '') + notes.join('；');
   }
@@ -667,8 +662,8 @@
     }
     h += '<div class="row" style="margin-bottom:14px">';
     if (session.rest && session.rest.length) h += `<button class="btn pri big" data-act="continue-rest">继续下一组（剩 ${session.rest.length} 题）</button>`;
-    if (stillWrong.length) h += `<button class="btn ${session.rest && session.rest.length ? '' : 'pri'}" data-act="redo-wrong">错题回炉（${stillWrong.length}）</button>`;
     h += `<a class="btn" href="#/home">回首页</a></div>`;
+    if (wrongIds.length) h += `<p class="sub" style="margin-top:-6px">本组做错 / 不确定的题已进错题池，<b>明天起</b>按滚动规则再出现（今天刚看过答案，马上重做只是在背答案）。</p>`;
     h += `<div class="card"><h2>本组各考点表现</h2><table class="t"><tr><th>考点</th><th class="right">首答正确</th></tr>${Object.entries(byKp).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n).map(([k, v]) => `<tr><td><a href="${kpLink(k)}">${esc(v.kp)}</a></td><td class="right num">${v.ok}/${v.n}</td></tr>`).join('')}</table></div>`;
     if (wrongIds.length) h += `<div class="card"><h2>本组做错的题</h2>${wrongIds.map(id => listItem(E.byId[id])).join('')}</div>`;
     $('#view').innerHTML = h;
@@ -743,9 +738,9 @@
       <div class="stat"><div class="v">${s.counts.newErr}</div><div class="k">进入错题池</div></div>
       <div class="stat"><div class="v">${pct(E.allStats(true).score)}</div><div class="k">当前预测得分率</div></div></div>
       <div class="card"><table class="t"><tr><th>题型</th><th class="right">正确</th><th class="right">正确率</th></tr>${Object.entries(byType).map(([t, v]) => `<tr><td>${esc(t)}</td><td class="right num">${v.ok}/${v.n}</td><td class="right num">${pct(v.ok / v.n)}</td></tr>`).join('')}</table>
-      <p class="sub" style="margin-bottom:0">做错和标了“不确定”的题已自动进入错题池，会按滚动训练规则安排复习。</p></div>
+      <p class="sub" style="margin-bottom:0">做错和标了“不确定”的题已自动进入错题池，<b>明天起</b>按滚动训练规则安排复习（今天看完解析就好，不用马上重做）。</p></div>
       <div class="row" style="margin-bottom:10px"><div class="tabs" style="margin:0">${[['wrong', '只看错题'], ['all', '全部']].map(([k, n]) => `<button class="${filter === k ? 'on' : ''}" data-act="review-filter" data-f="${k}">${n}</button>`).join('')}</div>
-      <button class="btn pri" data-act="redo-wrong-exam">立即回炉错题</button><a class="btn" href="#/exams">返回</a></div>`;
+      <a class="btn" href="#/exams">返回</a></div>`;
     s.queue.forEach((id, i) => {
       const q = E.byId[id]; const a = s.ans[id] || { picked: [] }; const r = a.res || {};
       if (filter === 'wrong' && r.ok) return;
@@ -774,7 +769,7 @@
         <div class="stat"><div class="v">${done.length}</div><div class="k">已攻克</div></div></div>
       <div class="card"><div class="row"><button class="btn pri" data-act="err-train" data-f="due" ${due.length ? '' : 'disabled'}>滚动训练：今日到期（${due.length}）</button>
         <button class="btn" data-act="err-train" data-f="all" ${open.length ? '' : 'disabled'}>全部未攻克重练（${open.length}）</button></div>
-        <p class="sub" style="margin-bottom:0">规则：做错（或蒙对）→ 本轮 ${st.settings.requeueGap} 题后回炉 + 同类变式检验 → 次日再现 → 按 FSRS 间隔拉长；在<b>不同的日子里连续答对 ${st.settings.graduate} 次</b>才移入“已攻克”，期间再错则清零重来。已攻克的题仍会按记忆曲线安排复习。</p></div>`;
+        <p class="sub" style="margin-bottom:0">规则：做错（或蒙对）→ 看懂解析和小卡，${st.settings.variant ? '紧接着做一道同类变式题检验理解，' : ''}原题<b>当天不再重复</b> → 次日再现 → 按 FSRS 间隔拉长；在<b>不同的日子里连续答对 ${st.settings.graduate} 次</b>才移入“已攻克”，期间再错则清零重来。已攻克的题仍会按记忆曲线安排复习。</p></div>`;
     h += `<div class="tabs"><button class="${f === 'open' ? 'on' : ''}" data-href="#/errors/open">未攻克</button><button class="${f === 'done' ? 'on' : ''}" data-href="#/errors/done">已攻克</button>${Object.keys(causeCount).map(c => `<button class="${f === 'c:' + c ? 'on' : ''}" data-href="#/errors/${encodeURIComponent('c:' + c)}">${esc(c)} ${causeCount[c]}</button>`).join('')}</div>`;
     let ids = f === 'done' ? done : open;
     if (f.startsWith('c:')) { const c = f.slice(2); ids = open.filter(id => st.err[id].causes[c]); }
@@ -870,12 +865,11 @@
       <div class="field"><div>目标记忆保持率<div class="hint">越高复习越频繁；考前 14 天自动提到 ≥93%</div></div><div class="row"><input type="range" id="s-ret" min="0.80" max="0.97" step="0.01" value="${s.retention}"><b id="s-ret-v">${pct(s.retention)}</b></div></div>
       <div class="field"><div>每组题量</div><div><input type="number" id="s-chunk" min="10" max="200" value="${s.chunk}" style="width:90px"></div></div>
       <div class="field"><div>错题攻克标准<div class="hint">在不同的日子里连续答对几次才算攻克</div></div><div><select id="s-grad">${[2, 3, 4, 5].map(n => `<option ${s.graduate === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
-      <div class="field"><div>本轮回炉间隔<div class="hint">做错后隔几题再出现</div></div><div><select id="s-gap">${[2, 3, 4, 5, 6, 8].map(n => `<option ${s.requeueGap === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
       <div class="field"><div>变式检验</div><label class="row" style="gap:6px"><input type="checkbox" id="s-var" ${s.variant ? 'checked' : ''}> 做错后推送同类题组的另一道题</label></div>
       <div class="field"><div>先学后练</div><label class="row" style="gap:6px"><input type="checkbox" id="s-learn" ${s.learnFirst ? 'checked' : ''}> 每天开始做题前，先花几分钟速览今日新考点的知识框架</label></div>
       <div class="field"><div>冲刺计划<div class="hint">距考试 ≤60 天时，按题组倒排每日任务</div></div><label class="row" style="gap:6px"><input type="checkbox" id="s-sprint" ${s.sprint !== false ? 'checked' : ''}> 启用</label></div>
       <div class="field"><div>网课课程表<div class="hint">按“课程”页的日程安排新课，冲刺的新题组顺序跟着课程走</div></div><label class="row" style="gap:6px"><input type="checkbox" id="s-course" ${s.course !== false ? 'checked' : ''}> 启用</label></div>
-      <div class="field"><div>每天可用时间<div class="hint">课程表据此排课：55% 给网课，45% 给刷题复习</div></div><div class="row"><span class="sub">工作日</span><input type="number" id="s-mwd" min="60" max="900" step="10" value="${s.minWd}" style="width:80px"><span class="sub">周末</span><input type="number" id="s-mwe" min="60" max="900" step="10" value="${s.minWe}" style="width:80px"><span class="sub">分钟</span></div></div>
+      <div class="field"><div>每天可用时间<div class="hint">课程表据此排课：80% 给看课和本讲真题，20% 给错题和复习</div></div><div class="row"><span class="sub">工作日</span><input type="number" id="s-mwd" min="60" max="900" step="10" value="${s.minWd}" style="width:80px"><span class="sub">周末</span><input type="number" id="s-mwe" min="60" max="900" step="10" value="${s.minWe}" style="width:80px"><span class="sub">分钟</span></div></div>
       <div class="field"><div>冲刺范围<div class="hint">精简：“常规覆盖”档也只学高频题组，每日任务约少三成</div></div><div><select id="s-scope"><option value="full" ${s.sprintScope !== 'lean' ? 'selected' : ''}>完整（2018 年以来全部题组）</option><option value="lean" ${s.sprintScope === 'lean' ? 'selected' : ''}>精简（时间紧时用）</option></select></div></div>
       <div class="field"><div>只用四川统考卷<div class="hint">剔除 2014 年地市自命题、旧科目试卷</div></div><label class="row" style="gap:6px"><input type="checkbox" id="s-sc" ${s.scOnly !== false ? 'checked' : ''}> 启用${E.bank.dropped ? `（已剔除 ${E.bank.dropped} 题）` : ''}</label></div>
       <div class="field"><div>外观</div><div><select id="s-theme">${[['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([v, n]) => `<option value="${v}" ${s.theme === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
@@ -893,7 +887,6 @@
     bind('s-new', el => { s.newPerDay = Math.max(0, +el.value || 0); });
     bind('s-chunk', el => { s.chunk = Math.max(10, +el.value || 30); });
     bind('s-grad', el => { s.graduate = +el.value; });
-    bind('s-gap', el => { s.requeueGap = +el.value; });
     bind('s-var', el => { s.variant = el.checked; });
     bind('s-learn', el => { s.learnFirst = el.checked; });
     bind('s-theme', el => { s.theme = el.value; applyTheme(); });
@@ -1033,8 +1026,9 @@
         const c = E.courseById(el.dataset.id); if (!c) break;
         const r = E.courseQuiz(c);
         if (!r.list.length) { App.toast('本节暂无可练的真题'); break; }
-        const n = st.settings.chunk;
+        let n = st.settings.chunk || 30;
         const list = r.fresh ? r.list : E.interleave(r.list);
+        while (n < list.length && list[n].mat && list[n].mat === list[n - 1].mat) n++; // 不拆开同一份材料
         startSession({ title: (c.sub === '自学' ? '自学 · ' : c.sub + c.n + ' · ') + c.title + (r.fresh ? '' : ' · 复习'), kind: 'course', list: list.slice(0, n), rest: list.slice(n), courseId: c.id });
         break;
       }
@@ -1086,7 +1080,9 @@
         else if (f === 'all') list = E.errorList();
         else if (f.startsWith('kp:')) list = E.errorList().filter(q => E.kpKey(q) === f.slice(3));
         else if (f.startsWith('c:')) list = E.errorList().filter(q => st.err[q.id].causes[f.slice(2)]);
-        list = E.interleave(list.filter(E.gradable));
+        const tdy = E.today(); const all0 = list.length;
+        list = E.interleave(list.filter(q => E.gradable(q) && st.err[q.id].lastDay !== tdy)); // 今天刚错的明天再练
+        if (!list.length && all0) { App.toast('这些都是今天刚错的题，明天再练效果更好'); break; }
         const n = st.settings.chunk;
         startSession({ title: '错题滚动训练', kind: 'err', list: list.slice(0, n), rest: list.slice(n) });
         break;

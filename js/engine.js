@@ -203,7 +203,7 @@
   E.phase = function () {
     const d = E.daysLeft();
     if (d === null || d < 0) return { id: 'free', name: '自由练习', tip: '考试日期已过或未设置，请在设置中更新考试日期。' };
-    if (d > 60) return { id: 'base', name: '系统学习期', tip: '按考点“先学要点、再做真题”，每天集中攻 2–3 个考点，错题当天回炉。' };
+    if (d > 60) return { id: 'base', name: '系统学习期', tip: '按考点“先学要点、再做真题”，每天集中攻 2–3 个考点，错题从第二天起滚动。' };
     if (d > 21) return { id: 'boost', name: '专项强化期', tip: '交错练习高频薄弱考点，错题按遗忘曲线滚动，每周 1 套智能模考。' };
     if (d > 7) return { id: 'mock', name: '模考冲刺期', tip: '每 2–3 天一套限时模考，新题减量，重点清空未攻克错题。' };
     return { id: 'final', name: '考前回顾期', tip: '只做到期复习和错题，回看高频考点要点，调整作息。' };
@@ -243,6 +243,8 @@
     else if (prev.reps > 0 && ms > 0 && ms < fastLimit(q)) g = 4;
     else g = 3;
     const c = FSRS.review(prev, g, { now, retention: E.retention(), maxDue: E.maxDue() });
+    // 做错的题当天不再滚动（刚看过答案，当天再做只是在背答案），从明天开始按错题规则滚动
+    if (g === 1) c.due = Math.max(c.due, FSRS.startOfDay(now) + DAY + 4 * 3600000);
     if (wasNew) { c.first = res.ok && !res.unsure ? 1 : 0; c.seenAt = now; }
     st.cards[q.id] = c;
 
@@ -299,11 +301,12 @@
 
   E.dueLists = function () {
     const end = endOfToday(); const now = Date.now();
-    const st = S(); const errDue = [], revDue = [];
+    const st = S(); const errDue = [], revDue = []; const tday = today();
     for (const id in st.cards) {
       const c = st.cards[id]; const q = E.byId[id];
       if (!q || c.state === 'new' || c.due > end) continue;
       const e = st.err[id];
+      if (e && !e.done && e.lastDay === tday) continue; // 今天刚错的：明天再滚动
       if (e && !e.done) errDue.push(q); else revDue.push(q);
     }
     const r = q => FSRS.cardR(st.cards[q.id], now);
@@ -394,7 +397,7 @@
     const t = new Set(); for (const id in S().cards) { const q = E.byId[id]; if (q && S().cards[id].state !== 'new') t.add(q.group); } return t;
   }
   /** 当天固定下来的冲刺任务只在“排序依据”没变时有效：切换课程顺序、开关课程表后当天任务重新生成（已做过的题组不受影响） */
-  function sprintSig() { return E.courseOn() ? 'c:' + (set().courseOrder || 'video') + ':' + E.courseList().length + ':' + !!set().psyVideo : 'k'; }
+  function sprintSig() { return E.courseOn() ? 'q:' + (set().courseOrder || 'video') + ':' + E.courseList().length + ':' + !!set().psyVideo : 'k'; }
   function sprintFresh(sd, tday) { return !!(sd && sd.date === tday && (sd.sig || 'old') === sprintSig()); }
   E.sprint = function () {
     const d = E.daysLeft();
@@ -411,45 +414,54 @@
       const type = off >= d - 2 ? 'final' : off >= d - 7 ? (mockOff.has(off) ? 'mock' : 'consolidate') : (mockOff.has(off) ? 'mock' : 'learn');
       days.push({ off, date: today(dt), type, items: [], groups: [] });
     }
-    // 剩余题组队列
-    const queue = []; const all = new Set();
-    for (const k of (E.courseOn() ? E.courseKpOrder() : kpOrder())) for (const g of E.planGroups(k)) {
-      if (all.has(g)) continue; // 一个题组可能跨两个考点，只算一次
-      all.add(g);
-      if (!touched.has(g) && !frozenSet.has(g)) queue.push({ g, k });
-    }
     const learnDays = days.filter(x => x.type === 'learn' && !(x.off === 0 && frozen));
+    const cp = E.courseOn() ? E.coursePlan() : null;
+    const unitQ = !!cp; // 跟课模式：任务单位是“题”（每讲全部真题），否则是“题组代表题”
+    // 剩余队列
+    const queue = []; const all = new Set();
+    if (unitQ) {
+      for (const c of E.courseList()) for (const q of E.courseQs(c)) {
+        if (all.has(q.id)) continue;
+        all.add(q.id);
+        if (!seenQ(q.id) && !frozenSet.has(q.id)) queue.push({ g: q.id, k: E.kpMap[kpKey(q)], c });
+      }
+    } else {
+      for (const k of kpOrder()) for (const g of E.planGroups(k)) {
+        if (all.has(g)) continue; // 一个题组可能跨两个考点，只算一次
+        all.add(g);
+        if (!touched.has(g) && !frozenSet.has(g)) queue.push({ g, k });
+      }
+    }
     const totalPlanned = all.size;
     const cap = learnDays.length ? Math.ceil(queue.length / learnDays.length) : 0;
     let qi = 0;
-    const cp = E.courseOn() && learnDays.length ? E.coursePlan() : null;
-    if (cp) {
-      // 跟课走：每节课对应的题组排在上这节课的那天（已学完的课排在最近的学习日）；其余题组补到题组最少的日子
+    if (unitQ && learnDays.length) {
+      // 跟课走：每讲的全部真题排在上这讲的那天（已学完的课排在最近的学习日）；排不下的课放到最后一个学习日
       const target = {};
-      const setT = (c, off) => { for (const g of E.courseGroups(c)) if (!(g in target)) target[g] = off; };
-      for (const c of E.courseList()) { const s = E.courseSt()[c.id]; if (s && s.done) setT(c, 0); }
-      cp.days.forEach(day => day.items.forEach(c => setT(c, day.off)));
-      cp.left.forEach(c => setT(c, d));
-      const rest = [];
+      for (const c of E.courseList()) { const s = E.courseSt()[c.id]; if (s && s.done) target[c.id] = 0; }
+      cp.days.forEach(day => day.items.forEach(c => { if (!(c.id in target)) target[c.id] = day.off; }));
       for (const x of queue) {
-        const t = target[x.g];
-        const day = t === undefined ? null : learnDays.find(l => l.off >= t) || learnDays[learnDays.length - 1];
-        if (day) day.groups.push(x); else rest.push(x);
+        const t = x.c.id in target ? target[x.c.id] : d;
+        (learnDays.find(l => l.off >= t) || learnDays[learnDays.length - 1]).groups.push(x);
       }
-      for (const x of rest) learnDays.reduce((a, b) => b.groups.length < a.groups.length ? b : a).groups.push(x);
       qi = queue.length;
+    } else if (unitQ) {
+      qi = 0;
     } else {
       for (const day of learnDays) {
         for (let i = 0; i < cap && qi < queue.length; i++, qi++) day.groups.push(queue[qi]);
       }
     }
-    if (frozen) days[0].groups = frozen.groups.map(g => ({ g, k: E.kpMap[E.kpKey(E.byId[E.byGroup[g][0]])] }));
+    if (frozen) days[0].groups = unitQ
+      ? frozen.groups.filter(id => E.byId[id]).map(id => ({ g: id, k: E.kpMap[kpKey(E.byId[id])] }))
+      : frozen.groups.filter(g => E.byGroup[g] && E.byGroup[g].length).map(g => ({ g, k: E.kpMap[kpKey(E.byId[E.byGroup[g][0]])] }));
     for (const day of days) {
       const agg = {};
-      for (const x of day.groups) { (agg[x.k.key] = agg[x.k.key] || { k: x.k, n: 0 }).n++; }
+      for (const x of day.groups) { if (!x.k) continue; (agg[x.k.key] = agg[x.k.key] || { k: x.k, n: 0 }).n++; }
       day.items = Object.values(agg);
     }
-    return { days, total: totalPlanned, done: [...touched].filter(g => all.has(g)).length, left: queue.length + (frozen ? frozen.groups.filter(g => !touched.has(g) && all.has(g)).length : 0), overflow: queue.length - qi };
+    const isDone = unitQ ? seenQ : (g => touched.has(g));
+    return { unit: unitQ ? 'q' : 'g', days, total: totalPlanned, done: [...all].filter(isDone).length, left: queue.length + (frozen ? frozen.groups.filter(g => !isDone(g) && all.has(g)).length : 0), overflow: queue.length - qi };
   };
   /** 今日冲刺任务（首次调用时固定下来） */
   E.todaySprint = function () {
@@ -459,7 +471,7 @@
       st.sprintDay = null;
       const sp = E.sprint();
       const d0 = sp.days[0];
-      st.sprintDay = { date: tday, type: d0.type, groups: d0.groups.map(x => x.g), sig: sprintSig() };
+      st.sprintDay = { date: tday, type: d0.type, groups: d0.groups.map(x => x.g), sig: sprintSig(), unit: sp.unit };
       Store.save();
     }
     return st.sprintDay;
@@ -477,6 +489,15 @@
     const st = S(); const out = []; const seen = new Set();
     E.variantSet = new Set();
     const touched = touchedGroups();
+    if (sd.unit === 'q') {
+      // 跟课模式：今天排到的每讲全部真题（还没做过的）；同组的其余题已经都在计划里，不再额外加变式
+      for (const id of sd.groups) {
+        const q = E.byId[id]; if (!q || seenQ(id) || seen.has(id)) continue;
+        out.push(q); seen.add(id);
+        if (q.mat) for (const m of E.byMat[q.mat] || []) if (!seenQ(m.id) && !seen.has(m.id)) { out.push(m); seen.add(m.id); }
+      }
+      return out;
+    }
     for (const g of sd.groups) {
       if (touched.has(g)) continue;
       const q = E.canonOf(g); if (!q || seen.has(q.id)) continue;
@@ -504,9 +525,9 @@
 
   /* ---------------- 网课课程表 ----------------
    * 课程（data/course.js）按推荐顺序排进“学新课窗口”（今天 ～ 考前第 8 天）。
-   * 每天给课程的时间 = 当天可用时间 × 55%（模考日 25%），其余留给刷题和复习。
+   * 每天给“看课 + 刷本讲全部真题”的时间 = 当天可用时间 × 80%（模考日 35%），其余留给错题滚动和到期复习。
    * 排不下时自动压缩：从最不重要的课开始，快看 → 先测后看 → 只看背书版，仍排不下再把精看降为快看。
-   * 冲刺的新题组顺序跟着课程走：已学完的课对应的考点最先补题，其次是今天要上的课。
+   * 冲刺的新题跟着课程走：每讲的全部真题排在上这讲的那天（已学完的课排在最近的学习日）。
    */
   E.COURSE_MODES = {
     deep: { name: '精看', how: '1.5 倍速，课上的题暂停自己做' },
@@ -561,6 +582,8 @@
     const R = c.min || (c.mb ? Math.round(c.mb / 6.5) : 95);
     return Math.round(mode === 'deep' ? R / 1.5 + 10 : mode === 'fast' ? R / 2 : mode === 'test' ? 20 + R / 4 : 25);
   };
+  // 每天给“看课 + 刷本讲全部真题”的时间比例，其余留给错题滚动和到期复习
+  E.COURSE_SHARE = 0.8; E.COURSE_SHARE_MOCK = 0.35;
   E.dayStudyMin = function (dt) { const w = dt.getDay(); return (w === 0 || w === 6 ? set().minWe : set().minWd) || 240; };
   E.coursePlan = function () {
     if (!E.courseOn()) return null;
@@ -578,14 +601,14 @@
       for (let off = 0; off < W; off++) {
         const dt = new Date(); dt.setDate(dt.getDate() + off);
         const mock = mockOff.has(off);
-        days.push({ off, date: today(dt), mock, budget: Math.round(E.dayStudyMin(dt) * (mock ? 0.25 : 0.55)), items: [], used: 0 });
+        days.push({ off, date: today(dt), mock, budget: Math.round(E.dayStudyMin(dt) * (mock ? E.COURSE_SHARE_MOCK : E.COURSE_SHARE)), items: [], used: 0 });
       }
-      for (const c of doneToday) days[0].used += E.courseMins(c, st[c.id].mode || c.mode);
+      for (const c of doneToday) days[0].used += E.courseMins(c, st[c.id].mode || c.mode) + E.courseQuizMins(c);
       const left = [];
-      for (const c of todo.filter(c => c.late)) { const last = days[days.length - 1]; last.items.push(c); last.used += E.courseMins(c, modes[c.id]); }
+      for (const c of todo.filter(c => c.late)) { const last = days[days.length - 1]; last.items.push(c); last.used += E.courseMins(c, modes[c.id]) + E.courseQuizMins(c); }
       let i = 0;
       for (const c of todo.filter(c => !c.late)) {
-        const m = E.courseMins(c, modes[c.id]);
+        const m = E.courseMins(c, modes[c.id]) + E.courseQuizMins(c);
         while (i < days.length && days[i].used > 0 && days[i].used + m > days[i].budget + 15) i++;
         if (i >= days.length) { left.push(c); continue; }
         days[i].items.push(c); days[i].used += m;
@@ -601,7 +624,7 @@
         if (modes[c.id] === from) { modes[c.id] = to; compressed.push(c.id); res = fill(); }
       }
     }
-    const need = todo.reduce((a, c) => a + E.courseMins(c, modes[c.id]), 0);
+    const need = todo.reduce((a, c) => a + E.courseMins(c, modes[c.id]) + E.courseQuizMins(c), 0);
     return { days: res.days, left: res.left, modes, compressed: new Set(compressed), total: all.length, done: all.length - todo.length, doneToday, need };
   };
   E.courseMode = function (c, cp) {
@@ -619,45 +642,73 @@
     cp.left.forEach(c => c.kps.forEach(k => { if (!(k in rank)) rank[k] = 900; }));
     return base.slice().sort((a, b) => (rank[a.key] ?? 999) - (rank[b.key] ?? 999));
   };
-  /** 一节课对应的真题题组：所属考点的冲刺题组里，题组名/概念命中关键词的；命中太少就用整个考点 */
-  const cgCache = { key: '', m: {} };
-  E.courseGroups = function (c) {
-    const ck = E.bankVersion + '|' + set().sprintScope;
-    if (cgCache.key !== ck) { cgCache.key = ck; cgCache.m = {}; }
-    return cgCache.m[c.id] || (cgCache.m[c.id] = courseGroupsRaw(c));
-  };
-  function courseGroupsRaw(c) {
-    const re = c.kw ? new RegExp(c.kw) : null;
-    const out = []; const seen = new Set();
-    for (const key of c.kps) {
-      const k = E.kpMap[key]; if (!k) continue;
-      const gs = E.planGroups(k);
-      const hit = re ? gs.filter(g => { const q = E.canonOf(g); return re.test((E.groupName[g] || '') + ' ' + (q && q.concept || '')); }) : gs;
-      for (const g of (hit.length >= 2 ? hit : gs)) if (!seen.has(g)) { seen.add(g); out.push(g); }
+  /** 每讲对应的真题（逐题，不是只挑代表题）：
+   *  data/course-map.js 预先用课件原文把每道四川统考真题分到最像的一讲（先看考点，再比课件文字），保证每讲的知识点都有题、每道题都归到某一讲；
+   *  题库更新后新出现的题，按考点 + 关键词兜底分配。历年原样重考的题只做最新的一次。 */
+  const cqCache = { key: '', m: {}, of: {} };
+  function courseQsAll() {
+    const all = window.COURSE || [];
+    const ck = E.bankVersion + '|' + all.length;
+    if (cqCache.key === ck) return cqCache;
+    const CM = window.COURSE_MAP || {}; const map = CM.lec || {}; const dup = CM.dup || {};
+    const ok = q => q && E.gradable(q) && !(dup[q.id] && E.byId[dup[q.id]]);
+    const m = {}, of = {};
+    for (const c of all) {
+      m[c.id] = [];
+      for (const id of map[c.id] || []) { const q = E.byId[id]; if (ok(q) && !of[id]) { m[c.id].push(q); of[id] = c.id; } }
     }
-    return out;
-  };
+    const byKey = {}; for (const c of all) for (const k of c.kps) (byKey[k] = byKey[k] || []).push(c);
+    for (const q of B.questions) {
+      if (of[q.id] || !ok(q)) continue;
+      const cs = byKey[kpKey(q)]; if (!cs) continue;
+      const text = (E.groupName[q.group] || '') + ' ' + (q.concept || '') + ' ' + q.stem;
+      const c = cs.find(c => c.kw && new RegExp(c.kw).test(text)) || cs[0];
+      m[c.id].push(q); of[q.id] = c.id;
+    }
+    // 材料题保持同一讲（按第一小题所在讲次）
+    for (const mid in E.byMat) {
+      const lst = E.byMat[mid].filter(q => of[q.id]); if (lst.length < 2) continue;
+      const home = of[lst[0].id];
+      for (const q of lst) if (of[q.id] !== home) { m[of[q.id]] = m[of[q.id]].filter(x => x !== q); m[home].push(q); of[q.id] = home; }
+    }
+    for (const id in m) m[id] = orderQs(m[id]);
+    cqCache.key = ck; cqCache.m = m; cqCache.of = of;
+    return cqCache;
+  }
+  /** 讲内顺序：先每个题组的代表题（高频题组在前），再轮流上各组的其余题，避免同类题扎堆；材料题整份连在一起 */
+  function orderQs(list) {
+    const units = []; const byG = {}; const seenMat = new Set();
+    for (const q of list) {
+      if (q.mat) { if (seenMat.has(q.mat)) continue; seenMat.add(q.mat); }
+      const u = q.mat ? list.filter(x => x.mat === q.mat).sort((a, b) => a.num - b.num) : [q];
+      (byG[q.group] = byG[q.group] || []).push(u);
+    }
+    const canon = g => { const c = E.canonOf(g); return c ? c.id : ''; };
+    const gs = Object.keys(byG).sort((a, b) => ((E.gStat[b] || {}).since18 || 0) - ((E.gStat[a] || {}).since18 || 0) || ((E.gStat[b] || {}).lastYear || 0) - ((E.gStat[a] || {}).lastYear || 0));
+    for (const g of gs) { const cid = canon(g); byG[g].sort((a, b) => (b[0].id === cid) - (a[0].id === cid) || b[0].year - a[0].year); }
+    for (let r = 0, any = true; any; r++) { any = false; for (const g of gs) if (byG[g][r]) { units.push(byG[g][r]); any = true; } }
+    return [].concat(...units);
+  }
+  E.courseQs = c => courseQsAll().m[c.id] || [];
+  E.courseOfQ = id => courseQsAll().of[id];
+  E.courseGroups = c => [...new Set(E.courseQs(c).map(q => q.group))];
+  const seenQ = id => { const c = S().cards[id]; return !!(c && c.state !== 'new'); };
   E.courseProgress = function (c) {
-    const gs = E.courseGroups(c); const t = touchedGroups();
-    return { n: gs.length, done: gs.filter(g => t.has(g)).length };
+    const qs = E.courseQs(c);
+    return { n: qs.length, done: qs.filter(q => seenQ(q.id)).length };
   };
-  /** 刷本节真题：没学过的题组各上一道代表题；都学过了就挑本节最不熟的题复习 */
-  E.courseQuiz = function (c, max) {
-    max = max || 45;
-    const st = S(); const t = touchedGroups(); const gs = E.courseGroups(c);
-    const out = []; const seen = new Set();
-    for (const g of gs) {
-      if (t.has(g) || out.length >= max) continue;
-      const q = E.canonOf(g); if (!q || seen.has(q.id)) continue;
-      out.push(q); seen.add(q.id);
-      if (q.mat) for (const m of E.byMat[q.mat] || []) if (!st.cards[m.id] && !seen.has(m.id)) { out.push(m); seen.add(m.id); }
-    }
-    if (out.length) return { list: out, fresh: true };
-    const now = Date.now();
-    const learned = [];
-    for (const g of gs) for (const id of E.byGroup[g] || []) { const q = E.byId[id]; if (q && st.cards[id] && E.gradable(q)) learned.push(q); }
+  // 课后刷题每道用时（含看解析、错了看小卡）：判断 0.6 分钟、单选 1、多选 1.5、案例不定项 1.6
+  E.qMins = q => q.qtype === '判断' ? 0.6 : q.qtype === '不定项' ? 1.6 : E.isMulti(q) ? 1.5 : 1;
+  E.courseQuizMins = c => Math.round(E.courseQs(c).reduce((a, q) => a + (seenQ(q.id) ? 0 : E.qMins(q)), 0));
+  /** 刷本节真题：本讲所有还没做过的题（做题页按“每组题数”分批，可以分几次做完）；都做过了就挑本讲最不熟的题复习 */
+  E.courseQuiz = function (c) {
+    const st = S(); const qs = E.courseQs(c);
+    const fresh = qs.filter(q => !seenQ(q.id));
+    if (fresh.length) return { list: fresh, rest: [], fresh: true };
+    const now = Date.now(); const tday = today();
+    const learned = qs.filter(q => st.cards[q.id] && !(st.err[q.id] && !st.err[q.id].done && st.err[q.id].lastDay === tday));
     learned.sort((a, b) => FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now));
-    return { list: learned.slice(0, 20), fresh: false };
+    return { list: learned.slice(0, 20), rest: [], fresh: false };
   };
   E.courseDone = function (id, on, mode) {
     const st = E.courseSt();
@@ -693,7 +744,7 @@
   E.errorList = function (filter) {
     const st = S(); const now = Date.now(); const end = endOfToday();
     let ids = Object.keys(st.err).filter(id => E.byId[id] && !st.err[id].done);
-    if (filter === 'due') ids = ids.filter(id => !st.cards[id] || st.cards[id].due <= end);
+    if (filter === 'due') ids = ids.filter(id => (!st.cards[id] || st.cards[id].due <= end) && st.err[id].lastDay !== today());
     const list = ids.map(id => E.byId[id]);
     list.sort((a, b) => (st.err[b.id].n - st.err[a.id].n) || (FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now)));
     return list;
