@@ -394,7 +394,7 @@
     const t = new Set(); for (const id in S().cards) { const q = E.byId[id]; if (q && S().cards[id].state !== 'new') t.add(q.group); } return t;
   }
   /** 当天固定下来的冲刺任务只在“排序依据”没变时有效：切换课程顺序、开关课程表后当天任务重新生成（已做过的题组不受影响） */
-  function sprintSig() { return E.courseOn() ? 'c:' + (set().courseOrder || 'video') + ':' + E.courseList().length : 'k'; }
+  function sprintSig() { return E.courseOn() ? 'c:' + (set().courseOrder || 'video') + ':' + E.courseList().length + ':' + !!set().psyVideo : 'k'; }
   function sprintFresh(sd, tday) { return !!(sd && sd.date === tday && (sd.sig || 'old') === sprintSig()); }
   E.sprint = function () {
     const d = E.daysLeft();
@@ -520,7 +520,8 @@
   E.courseRank = c => (window.COURSE || []).indexOf(c);
   /**
    * 学习顺序。
-   * 'video'（默认）：各科按讲次顺序，三科交替推进，按剩余时长比例穿插，保证三科差不多同时学完；
+   * 'video'（默认）：各科按讲次顺序，按剩余时长比例交替穿插，保证各科差不多同时学完；
+   *   教心视频还没上传时（psyVideo=false），先交替学完教育学和法律，教心整体放在后面；
    *   网课没讲到的教心考点（学习动机等自学块）接在教心第 10 讲后面，课堂管理接在教育学第 22 讲后面，时政放最后一天。
    * 'value'：完全按价值排名。
    */
@@ -536,12 +537,15 @@
     const cm = selfs.find(c => c.kps.some(k => k.startsWith('德育与班级管理|')));
     if (cm) { const i = edu.findIndex(c => c.n === 22); edu.splice(i + 1, 0, cm); }
     for (const c of selfs) if (c !== cm) psy.push(c);
-    const streams = [edu, law, psy].map(q => ({ q, i: 0, used: 0, total: q.reduce((a, c) => a + E.courseMins(c), 0) || 1 }));
+    // 教心视频还没上传时：先把教育学和法律交替学完，教心（含教心自学块）整体放到后面；视频到了再三科交替
+    const late = !set().psyVideo;
+    const streams = (late ? [edu, law] : [edu, law, psy]).map(q => ({ q, i: 0, used: 0, total: q.reduce((a, c) => a + E.courseMins(c), 0) || 1 }));
     const out = [];
     while (streams.some(s => s.i < s.q.length)) {
       const s = streams.filter(s => s.i < s.q.length).sort((a, b) => (a.used + E.courseMins(a.q[a.i]) / 2) / a.total - (b.used + E.courseMins(b.q[b.i]) / 2) / b.total)[0];
       const c = s.q[s.i++]; s.used += E.courseMins(c); out.push(c);
     }
+    if (late) out.push(...psy);
     for (const c of all) if (c.late) out.push(c);
     orderCache = { key, list: out };
     return out;

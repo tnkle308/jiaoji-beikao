@@ -1,9 +1,9 @@
 /* 离线缓存：添加到主屏幕后断网也能打开（题库本身缓存在 IndexedDB 中） */
-const CACHE = 'jjbk-v14';
+const CACHE = 'jjbk-v15';
 const ASSETS = [
-  './', './index.html', './manifest.json', './css/app.css?v=14',
-  './data/knowledge.js?v=14', './data/sample.js?v=14', './data/cards-edu.js?v=14', './data/cards-psy.js?v=14', './data/cards-law.js?v=14', './data/course.js?v=14',
-  './js/fsrs.js?v=14', './js/store.js?v=14', './js/engine.js?v=14', './js/app.js?v=14',
+  './', './index.html', './manifest.json', './css/app.css?v=15',
+  './data/knowledge.js?v=15', './data/sample.js?v=15', './data/cards-edu.js?v=15', './data/cards-psy.js?v=15', './data/cards-law.js?v=15', './data/course.js?v=15',
+  './js/fsrs.js?v=15', './js/store.js?v=15', './js/engine.js?v=15', './js/app.js?v=15',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
 ];
 self.addEventListener('install', e => {
