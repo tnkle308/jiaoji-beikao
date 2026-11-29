@@ -286,8 +286,30 @@
         <div class="ci-h"><span class="badge ${SUB_CLS[c.sub]}">${c.sub}${c.n ? ' ' + c.n : ''}</span><b>${esc(c.title)}</b></div>
         <div class="ci-m">${c.sub === '自学' ? '' : `<span class="badge ${MODE_CLS[mode]}">${M.name}</span>`}${comp ? '<span class="badge" title="时间不够，系统自动降了一档">已压缩</span>' : ''}<span class="sub">约 ${E.courseMins(c, mode)} 分钟 · ${esc(how)}</span></div>
         ${opts.brief ? '' : `<div class="ci-n">${esc(c.note || '')}</div>`}
-        <div class="ci-a"><button class="btn sm ${cs.done || mode === 'test' ? 'pri' : ''}" data-act="course-quiz" data-id="${c.id}">${pg.done < pg.n ? `刷本节真题 ${pg.done}/${pg.n}` : '复习本节真题 ✓'}</button>${opts.brief ? '' : modeSel}${c.dir && !opts.brief ? `<span class="sub">课件：${esc(c.dir)}</span>` : ''}</div>
+        <div class="ci-a"><button class="btn sm ${cs.done || mode === 'test' ? 'pri' : ''}" data-act="course-quiz" data-id="${c.id}">${pg.done < pg.n ? `刷本节真题 ${pg.done}/${pg.n}` : '复习本节真题 ✓'}</button>${pdfBtns(c)}${opts.brief ? '' : modeSel}${c.dir && !opts.brief && !hasPdf(c) ? `<span class="sub">课件：${esc(c.dir)}</span>` : ''}</div>
       </div></div>`;
+  }
+  const hasPdf = c => window.Files && Files.forLec(c.id).length > 0;
+  function pdfBtns(c) {
+    if (!window.Files) return '';
+    return Files.forLec(c.id).map(f => `<button class="btn sm pdf-b" data-act="pdf" data-k="${esc(f.key)}" data-t="${esc((c.sub === '自学' ? '' : c.sub + c.n + ' ') + f.kind)}">📄 ${esc(f.kind)}</button>`).join('');
+  }
+  function filesCardHtml() {
+    if (!window.Files) return '';
+    const n = Files.count();
+    const lawAll = Files.forLec('L00');
+    const missing = E.courseList().filter(c => c.sub !== '自学' && !hasPdf(c)).length;
+    return `<div class="card"><div class="row between"><h2>课件</h2><span class="sub">${n ? `已导入 ${n} 个 · ${Files.totalMB().toFixed(0)} MB` : '还没导入'}</span></div>
+      <p class="sub" style="margin-top:0">导入一次，以后每节课旁边会出现 📄 按钮，点一下就在网页里打开，不用再去文件夹里找。课件只存在这台设备的浏览器里，不会上传，也不会公开。iPad 和电脑要各导入一次。</p>
+      <div class="row"><label class="btn ${n ? '' : 'pri'}">选择课件 PDF<input type="file" id="pdf-files" accept="application/pdf,.pdf" multiple hidden></label>
+        <label class="btn" title="电脑上可以直接选整个文件夹">选择文件夹<input type="file" id="pdf-dir" webkitdirectory multiple hidden></label>
+        ${n ? '<button class="btn warn" data-act="pdf-clear">清除已导入的课件</button>' : ''}</div>
+      ${lawAll.length ? `<div class="row" style="margin-top:8px"><span class="sub">法律汇总：</span>${lawAll.map(f => `<button class="btn sm pdf-b" data-act="pdf" data-k="${esc(f.key)}" data-t="法律 ${esc(f.kind)}">📄 ${esc(f.kind)}</button>`).join('')}</div>` : ''}
+      ${n && missing ? `<p class="sub" style="margin:8px 0 0">还有 ${missing} 节课没找到对应课件（教心视频课、法律第十讲本来就没有课件）。</p>` : ''}
+      <details style="margin-top:8px"><summary class="sub" style="cursor:pointer">iPad 上怎么导入</summary><ol class="sub" style="margin:6px 0 0;padding-left:20px;line-height:1.8">
+        <li>电脑上已经做好了一份压缩过的课件包：<b>课件 › 导入网页用_精简课件</b>（约 1.2 GB 压到几百 MB，文字清楚）。</li>
+        <li>把这个文件夹传到 iPad 的“文件”App：上传到百度网盘再在 iPad 上下载到“文件”，或者用微信“文件传输助手”、iCloud 云盘都可以。</li>
+        <li>在这里点“选择课件 PDF”，进到那个文件夹，右上角“选择”→ 全选 → 打开。导入时别切到别的 App。</li></ol></details></div>`;
   }
   function courseTargetHtml() {
     const stats = E.allStats();
@@ -320,6 +342,7 @@
         <li><b>看课 / 自学</b>：照下面的日程。“精看”1.5 倍速，课上的题暂停自己做；“快看”2 倍速；“先测后看”先刷本节真题，正确率 ≥85% 就只读背书版。</li>
         <li><b>刷本节真题</b>：看完马上点“刷本节真题”。每个题组先上一道代表题，错了看推送的小卡。</li>
         <li><b>今日学习</b>（首页）：错题滚动 + 到期复习 + 补齐已学课程剩下的题组。这一步每天都不能断，它决定你考场上还记不记得。</li></ol></div>`;
+    h += filesCardHtml();
     h += courseTargetHtml();
     for (const day of cp.days) {
       if (!day.items.length && day.off > 0) continue;
@@ -335,6 +358,17 @@
     const bindN = (id, key) => $('#' + id).addEventListener('change', e => { s[key] = Math.max(60, Math.min(900, +e.target.value || 240)); st.sprintDay = st.sprintDay && st.sprintDay.date === E.today() ? st.sprintDay : null; Store.save(); E.touch(); routes.course(); });
     bindN('c-wd', 'minWd'); bindN('c-we', 'minWe');
     $('#c-psy').addEventListener('change', e => { s.psyVideo = e.target.checked; Store.save(); E.touch(); routes.course(); });
+    const onPick = async e => {
+      const fl = e.target.files; if (!fl || !fl.length) return;
+      App.toast('正在导入课件…', 60000);
+      try {
+        const r = await Files.import(fl, (d, t) => App.toast(`正在导入课件 ${d}/${t}…`, 60000));
+        App.toast(`已导入 ${r.added} 个课件${r.skipped ? `，跳过 ${r.skipped} 个认不出讲次的文件` : ''}`, 4000);
+      } catch (err) { alert('导入失败：' + (err && err.message || err) + '。可能是设备存储空间不够，可以只导入背书版和答案版。'); }
+      routes.course();
+    };
+    $('#pdf-files') && $('#pdf-files').addEventListener('change', onPick);
+    $('#pdf-dir') && $('#pdf-dir').addEventListener('change', onPick);
     $('#c-order').addEventListener('change', e => { s.courseOrder = e.target.value; Store.save(); E.touch(); routes.course(); });
   };
   function homeCourseHtml() {
@@ -993,6 +1027,8 @@
         startSession({ title: '薄弱知识点专练', kind: 'weak', list: il.slice(0, n), rest: il.slice(n) });
         break;
       }
+      case 'pdf': Files.open(el.dataset.k, el.dataset.t); break;
+      case 'pdf-clear': if (confirm('清除本设备上已导入的全部课件？（不影响学习记录，之后可以重新导入）')) { await Files.clear(); App.toast('已清除'); render(); } break;
       case 'course-quiz': {
         const c = E.courseById(el.dataset.id); if (!c) break;
         const r = E.courseQuiz(c);
@@ -1136,6 +1172,7 @@
     if (!bank) bank = await Store.bankGet();
     if (!bank) { bank = Store.normalizeBank(window.SAMPLE_BANK); bank.source = 'sample'; }
     E.init(bank);
+    if (window.Files) { try { await Files.init(); } catch (e) { console.warn(e); } }
     render();
   }
   boot();
