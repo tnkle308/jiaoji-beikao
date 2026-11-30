@@ -11,11 +11,12 @@
   const S = () => Store.s;
   const set = () => Store.s.settings;
   const kpKey = q => q.module + '|' + q.kp;
-  const today = (t) => { const d = new Date(t || Date.now()); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  /** 某时刻所在“学习日”的日期：每天 1:00 换日，0:00–0:59 仍算前一天 */
+  const today = (t) => { const d = new Date((t ? +new Date(t) : Date.now()) - FSRS.DAY_START); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   E.today = today;
   E.kpKey = kpKey;
   const endOfToday = () => FSRS.startOfDay(Date.now()) + DAY - 1;
-  // 4 点前仍算“昨天”的复习窗口，避免熬夜刷题被打断
+  // 学习日的结束时间：次日 0:59:59
   E.endOfToday = endOfToday;
 
   E.gradable = q => !!(q.answer && q.options && q.options.length);
@@ -244,7 +245,7 @@
     else g = 3;
     const c = FSRS.review(prev, g, { now, retention: E.retention(), maxDue: E.maxDue() });
     // 做错的题当天不再滚动（刚看过答案，当天再做只是在背答案），从明天开始按错题规则滚动
-    if (g === 1) c.due = Math.max(c.due, FSRS.startOfDay(now) + DAY + 4 * 3600000);
+    if (g === 1) c.due = Math.max(c.due, FSRS.startOfDay(now) + DAY + 3 * 3600000);
     if (wasNew) { c.first = res.ok && !res.unsure ? 1 : 0; c.seenAt = now; }
     st.cards[q.id] = c;
 
@@ -594,7 +595,7 @@
   };
   // 每天给“看课 + 刷本讲全部真题”的时间比例，其余留给错题滚动和到期复习
   E.COURSE_SHARE = 0.8; E.COURSE_SHARE_MOCK = 0.35;
-  E.dayStudyMin = function (dt) { const w = dt.getDay(); return (w === 0 || w === 6 ? set().minWe : set().minWd) || 240; };
+  E.dayStudyMin = function (dt) { const w = new Date(today(dt) + 'T12:00:00').getDay(); return (w === 0 || w === 6 ? set().minWe : set().minWd) || 240; };
   E.coursePlan = function () {
     if (!E.courseOn()) return null;
     const d = E.daysLeft();

@@ -38,7 +38,10 @@
   }
   function shortTermS(s, g) { return s * Math.exp(W[17] * (g - 3 + W[18])); }
 
-  function startOfDay(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  // 学习日从凌晨 1:00 开始：0:00–0:59 仍算前一天（熬夜学完不会被切成两天）
+  const DAY_START_H = 1, DAY_START = DAY_START_H * 3600000;
+  /** 某时刻所在学习日的开始时间（那天的 1:00） */
+  function startOfDay(t) { const d = new Date(t - DAY_START); d.setHours(0, 0, 0, 0); return d.getTime() + DAY_START; }
 
   /**
    * 对一张卡片应用一次作答评分，返回新卡片（不修改原对象）。
@@ -72,7 +75,7 @@
       c.state = 'review';
       let days = Math.max(1, Math.round(intervalFor(c.s, retention)));
       if (g === 2) days = Math.max(1, Math.min(days, Math.round(intervalFor(c.s, retention) * 0.8)));
-      let due = startOfDay(now) + days * DAY + 4 * 3600000; // 当天凌晨 4 点后到期
+      let due = startOfDay(now) + days * DAY + 3 * 3600000; // 到期那天凌晨 4 点后到期（学习日 1:00 开始）
       if (opts.maxDue && due > opts.maxDue) due = Math.max(startOfDay(now) + DAY, opts.maxDue);
       c.due = due;
     }
@@ -85,5 +88,5 @@
     return retrievability(((now || Date.now()) - card.last) / DAY, card.s);
   }
 
-  global.FSRS = { review, retrievability, intervalFor, cardR, startOfDay, DAY, W };
+  global.FSRS = { review, retrievability, intervalFor, cardR, startOfDay, DAY, DAY_START, W };
 })(window);

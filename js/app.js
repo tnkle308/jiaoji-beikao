@@ -769,7 +769,7 @@
         <div class="stat"><div class="v">${done.length}</div><div class="k">已攻克</div></div></div>
       <div class="card"><div class="row"><button class="btn pri" data-act="err-train" data-f="due" ${due.length ? '' : 'disabled'}>滚动训练：今日到期（${due.length}）</button>
         <button class="btn" data-act="err-train" data-f="all" ${open.length ? '' : 'disabled'}>全部未攻克重练（${open.length}）</button></div>
-        <p class="sub" style="margin-bottom:0">规则：做错（或蒙对）→ 看懂解析和小卡，${st.settings.variant ? '紧接着做一道同类变式题检验理解，' : ''}原题<b>当天不再重复</b> → 次日再现 → 按 FSRS 间隔拉长；在<b>不同的日子里连续答对 ${st.settings.graduate} 次</b>才移入“已攻克”，期间再错则清零重来。已攻克的题仍会按记忆曲线安排复习。</p></div>`;
+        <p class="sub" style="margin-bottom:0">规则：做错（或蒙对）→ 看懂解析和小卡，${st.settings.variant ? '紧接着做一道同类变式题检验理解，' : ''}原题<b>当天不再重复</b> → 次日再现（每天凌晨 1:00 换日，0 点到 1 点做的题仍算前一天） → 按 FSRS 间隔拉长；在<b>不同的日子里连续答对 ${st.settings.graduate} 次</b>才移入“已攻克”，期间再错则清零重来。已攻克的题仍会按记忆曲线安排复习。</p></div>`;
     h += `<div class="tabs"><button class="${f === 'open' ? 'on' : ''}" data-href="#/errors/open">未攻克</button><button class="${f === 'done' ? 'on' : ''}" data-href="#/errors/done">已攻克</button>${Object.keys(causeCount).map(c => `<button class="${f === 'c:' + c ? 'on' : ''}" data-href="#/errors/${encodeURIComponent('c:' + c)}">${esc(c)} ${causeCount[c]}</button>`).join('')}</div>`;
     let ids = f === 'done' ? done : open;
     if (f.startsWith('c:')) { const c = f.slice(2); ids = open.filter(id => st.err[id].causes[c]); }
@@ -818,7 +818,7 @@
   routes.stats = function () {
     const st = S(); const stats = E.allStats(true);
     // 近 16 周热力图
-    const days = []; const t = new Date(); t.setHours(0, 0, 0, 0);
+    const days = []; const t = new Date(E.today() + 'T12:00:00');
     const start = new Date(t); start.setDate(start.getDate() - (7 * 16 - 1) - start.getDay());
     for (let d = new Date(start); d <= t; d.setDate(d.getDate() + 1)) days.push(E.today(d));
     const lvl = n => !n ? '' : n < 20 ? 'l1' : n < 50 ? 'l2' : n < 100 ? 'l3' : 'l4';
