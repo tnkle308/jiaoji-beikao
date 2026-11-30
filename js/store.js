@@ -15,7 +15,7 @@
     scOnly: true,                // 只用四川全省统考试卷
     sprint: true,                // 距考试 ≤60 天时启用冲刺计划
     course: true,                // 按网课课程表安排每天的新课
-    courseOrder: 'video',        // video 按讲次顺序（三科交替）/ value 按分值排
+    courseOrder: 'block',        // block 按板块（教育学 → 法律 → 教心）/ video 三科交替 / value 按分值排
     minWd: 240, minWe: 480,      // 工作日 / 周末每天可用于备考的分钟数
     psyVideo: false,             // 教心视频是否已上传（没上传时用课件自学）
     theme: 'auto'
@@ -45,6 +45,8 @@
     const b = blank();
     for (const k of Object.keys(b)) if (state[k] === undefined) state[k] = b[k];
     state.settings = Object.assign({}, DEFAULT_SETTINGS, state.settings || {});
+    // 2026-11-29 用户改为按板块清知识点：原来的“三科交替”自动切成“按板块”（只切一次，之后可以在课程页改回）
+    if (!state.settings.orderV2) { if (state.settings.courseOrder === 'video') state.settings.courseOrder = 'block'; state.settings.orderV2 = true; }
     return state;
   }
   let saveTimer = null;

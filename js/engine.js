@@ -541,7 +541,8 @@
   E.courseRank = c => (window.COURSE || []).indexOf(c);
   /**
    * 学习顺序。
-   * 'video'（默认）：各科按讲次顺序，按剩余时长比例交替穿插，保证各科差不多同时学完；
+   * 'block'（默认）：按板块清，教育学第 1～23 讲（课堂管理接在第 22 讲后）→ 法律第 1～12 讲 → 教心第 1～10 讲和教心自学块；
+   * 'video'：各科按讲次顺序，按剩余时长比例交替穿插，保证各科差不多同时学完；
    *   教心视频还没上传时（psyVideo=false），先交替学完教育学和法律，教心整体放在后面；
    *   网课没讲到的教心考点（学习动机等自学块）接在教心第 10 讲后面，课堂管理接在教育学第 22 讲后面，时政放最后一天。
    * 'value'：完全按价值排名。
@@ -550,7 +551,8 @@
   E.courseList = function () {
     const all = window.COURSE || [];
     if (set().courseOrder === 'value') return all;
-    const key = all.length + '|' + !!set().psyVideo;
+    const block = set().courseOrder === 'block';
+    const key = all.length + '|' + !!set().psyVideo + '|' + block;
     if (orderCache.key === key) return orderCache.list;
     const byN = sub => all.filter(c => c.sub === sub).sort((a, b) => a.n - b.n);
     const edu = byN('教育学'), law = byN('法律'), psy = byN('教心');
@@ -558,6 +560,12 @@
     const cm = selfs.find(c => c.kps.some(k => k.startsWith('德育与班级管理|')));
     if (cm) { const i = edu.findIndex(c => c.n === 22); edu.splice(i + 1, 0, cm); }
     for (const c of selfs) if (c !== cm) psy.push(c);
+    if (block) {
+      // 一个板块一个板块地清：教育学全部学完 → 法律 → 教心（含教心自学块），时政放最后一天
+      const out = [...edu, ...law, ...psy, ...all.filter(c => c.late)];
+      orderCache = { key, list: out };
+      return out;
+    }
     // 教心视频还没上传时：先把教育学和法律交替学完，教心（含教心自学块）整体放到后面；视频到了再三科交替
     const late = !set().psyVideo;
     const streams = (late ? [edu, law] : [edu, law, psy]).map(q => ({ q, i: 0, used: 0, total: q.reduce((a, c) => a + E.courseMins(c), 0) || 1 }));
