@@ -490,9 +490,11 @@
     E.variantSet = new Set();
     const touched = touchedGroups();
     if (sd.unit === 'q') {
-      // 跟课模式：今天排到的每讲全部真题（还没做过的）；同组的其余题已经都在计划里，不再额外加变式
-      for (const id of sd.groups) {
-        const q = E.byId[id]; if (!q || seenQ(id) || seen.has(id)) continue;
+      // 跟课模式：只出已经学完（在课程表里打了勾）的讲次里还没做过的题——没学到的知识点不出题
+      const ids = sd.groups.slice();
+      for (const c of E.courseList()) if (E.courseLearned(c.id)) for (const q of E.courseQs(c)) ids.push(q.id);
+      for (const id of ids) {
+        const q = E.byId[id]; if (!q || seenQ(id) || seen.has(id) || !E.courseLearnedQ(id)) continue;
         out.push(q); seen.add(id);
         if (q.mat) for (const m of E.byMat[q.mat] || []) if (!seenQ(m.id) && !seen.has(m.id)) { out.push(m); seen.add(m.id); }
       }
@@ -699,7 +701,10 @@
   }
   E.courseQs = c => courseQsAll().m[c.id] || [];
   E.courseOfQ = id => courseQsAll().of[id];
-  E.courseGroups = c => [...new Set(E.courseQs(c).map(q => q.group))];
+  E.courseLearned = id => { const s = E.courseSt()[id]; return !!(s && s.done); };
+  /** 这道题对应的讲次是否已学完（课程表没开或这道题不属于任何一讲时，当作已学） */
+  E.courseLearnedQ = id => { if (!E.courseOn()) return true; const l = E.courseOfQ(id); return !l || E.courseLearned(l); };
+  E.courseGroups = c =>[...new Set(E.courseQs(c).map(q => q.group))];
   const seenQ = id => { const c = S().cards[id]; return !!(c && c.state !== 'new'); };
   E.courseProgress = function (c) {
     const qs = E.courseQs(c);
@@ -770,7 +775,9 @@
 
   /** 做错后的变式题：同题组中未做过（或最不熟）的另一道题 */
   E.variantFor = function (q, exclude) {
-    const sib = (E.byGroup[q.group] || []).map(id => E.byId[id]).filter(x => x && x.id !== q.id && E.gradable(x) && !exclude.has(x.id) && !x.mat);
+    // 跟课模式下变式题只从已学完的讲次（或本题所在讲次）里挑，不会推还没学到的知识点
+    const sib = (E.byGroup[q.group] || []).map(id => E.byId[id]).filter(x => x && x.id !== q.id && E.gradable(x) && !exclude.has(x.id) && !x.mat
+      && (E.courseLearnedQ(x.id) || E.courseOfQ(x.id) === E.courseOfQ(q.id)));
     if (!sib.length) return null;
     const st = S(); const now = Date.now();
     sib.sort((a, b) => (!!st.cards[a.id] - !!st.cards[b.id]) || (FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now)) || (b.year - a.year));

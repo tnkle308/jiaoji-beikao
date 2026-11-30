@@ -148,7 +148,7 @@
         <h2>今日任务 <span class="sub">约 ${mins} 分钟</span></h2>
         <div class="plan-line"><span>错题滚动 <span class="sub">到期未攻克</span></span><b>${plan.errDue.length}</b></div>
         <div class="plan-line"><span>到期复习 <span class="sub">按遗忘曲线</span></span><b>${plan.revDue.length}</b></div>
-        <div class="plan-line"><span>${sd ? (sd.unit === 'q' ? '今天网课的真题 <span class="sub">还没刷完的</span>' : '新题组代表题 <span class="sub">含变式巩固</span>') : `新题 <span class="sub">今日配额 ${plan.quota}</span>`}</span><b>${plan.newLeft}</b></div>
+        <div class="plan-line"><span>${sd ? (sd.unit === 'q' ? '已学课程的真题 <span class="sub">打勾学完的讲次里还没做的</span>' : '新题组代表题 <span class="sub">含变式巩固</span>') : `新题 <span class="sub">今日配额 ${plan.quota}</span>`}</span><b>${plan.newLeft}</b></div>
         ${focus}
         <div style="margin-top:12px">${nothing ? '<div class="muted">今日任务已完成 ✓ 可以做一组“案例分析专项”或回看要点卡。</div>' : '<button class="btn pri big" data-act="start-today" style="width:100%">开始今日学习</button>'}</div>
         <div class="sub" style="margin-top:8px">今日已做 ${todayD.n} 题，正确率 ${todayD.n ? pct(todayD.ok / todayD.n) : '—'}</div>
@@ -341,7 +341,7 @@
       <div class="card"><h2>每天怎么学</h2><ol class="sub" style="margin:0;padding-left:20px;line-height:1.9">
         <li><b>看课 / 自学</b>：照下面的日程。“精看”1.5 倍速，课上的题暂停自己做；“快看”2 倍速；“先测后看”先刷本节真题，正确率 ≥85% 就只读背书版。</li>
         <li><b>刷本节真题</b>：看完马上点“刷本节真题”，把这一讲对应的历年真题<b>全部</b>做完（按“每组题数”分批，可以分几次）。先上各题组的代表题，再上同组的其他问法。错了看推送的小卡。</li>
-        <li><b>今日学习</b>（首页）：前几天错的题 + 到期复习 + 今天的课还没刷完的题。今天做错的题今天不再重复，<b>明天起</b>才滚动。这一步每天都不能断，它决定你考场上还记不记得。</li></ol></div>`;
+        <li><b>今日学习</b>（首页）：前几天错的题 + 到期复习 + 已打勾学完的讲次里还没刷完的题（没学的讲次不出题）。今天做错的题今天不再重复，<b>明天起</b>才滚动。这一步每天都不能断，它决定你考场上还记不记得。</li></ol></div>`;
     h += filesCardHtml();
     h += courseTargetHtml();
     for (const day of cp.days) {
@@ -379,7 +379,7 @@
     const left = d0.items.length;
     return `<div class="card"><div class="row between"><h2>今日网课 <span class="sub">${left ? `还剩 ${left} 节 · 看课和刷题约 ${d0.items.reduce((a, c) => a + E.courseMins(c, E.courseMode(c, cp)) + E.courseQuizMins(c), 0)} 分钟` : '已学完 ✓'}</span></h2><a class="sub" href="#/course">完整课程表 →</a></div>
       ${items.map(c => courseItemHtml(c, cp, { brief: true })).join('')}
-      <p class="sub" style="margin:6px 0 0">看完一节就点“刷本节真题”，最后再做下面的“今日学习”（错题和复习）。</p></div>`;
+      <p class="sub" style="margin:6px 0 0">看完一节就点“刷本节真题”，学完把左边的勾打上。下面的“今日学习”只出打了勾的讲次里的题，不会出还没学到的知识点。</p></div>`;
   }
 
   /* ================= 冲刺计划与真题分析 ================= */
