@@ -19,7 +19,33 @@
   // 学习日的结束时间：次日 0:59:59
   E.endOfToday = endOfToday;
 
-  E.gradable = q => !!(q.answer && q.options && q.options.length);
+  /** 有标准答案、能自动判分 */
+  E.answerable = q => !!(q.answer && q.options && q.options.length);
+  /* 留作考前全真模拟的整卷：做完这套模考之前，它的题不进任何刷题、复习、变式、智能模考（2025 年第二次、2026 年第一次统考） */
+  E.RESERVE_DEFAULT = ['2025-2', '2026-1'];
+  E.reserveList = () => set().reserveExams || E.RESERVE_DEFAULT;
+  E.reserveDone = id => (S().mocks || []).some(m => m.examId === id);
+  let resv = { key: '', set: new Set() };
+  E.reservedSet = function () {
+    const list = E.reserveList(); const key = list.join(',') + '|' + (S().mocks || []).length;
+    if (resv.key !== key) resv = { key, set: new Set(list.filter(id => !E.reserveDone(id))) };
+    return resv.set;
+  };
+  E.isReserved = q => E.reservedSet().has(q.exam);
+  /** 能用来刷题：有答案，且不属于还没做的全真模拟卷 */
+  E.gradable = q => E.answerable(q) && !E.isReserved(q);
+  /** 全真模拟安排：留存的卷子按时间顺序放到最后几个模考日（考前 6 天、3 天…） → {日期: 试卷 id} */
+  E.mockPapers = function () {
+    const d = E.daysLeft(); const out = {};
+    if (d === null || d <= 0) return out;
+    const offs = [d - 17, d - 10, d - 6, d - 3].filter(x => x >= 1).sort((a, b) => a - b);
+    const ids = E.reserveList().filter(id => E.byExam[id]).sort();
+    const pend = ids.filter(id => !E.reserveDone(id));
+    // 已做过的卷子不再占位；没做的依次排到最后几个模考日
+    const tail = offs.slice(Math.max(0, offs.length - pend.length));
+    pend.forEach((id, i) => { if (tail[i] !== undefined) { const dt = new Date(); dt.setDate(dt.getDate() + tail[i]); out[today(dt)] = id; } });
+    return out;
+  };
   E.isMulti = q => q.qtype === '多选' || q.qtype === '不定项' || (q.answer && q.answer.length > 1);
 
   function shuffle(a, rnd) { rnd = rnd || Math.random; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -223,7 +249,7 @@
 
   /* ---------------- 作答判分与记录 ---------------- */
   E.grade = function (q, picked) {
-    if (!E.gradable(q)) return { gradable: false };
+    if (!E.answerable(q)) return { gradable: false };
     const ans = q.answer.split('').sort().join('');
     const p = (picked || []).slice().sort().join('');
     if (p === ans) return { gradable: true, ok: true };
@@ -305,7 +331,7 @@
     const st = S(); const errDue = [], revDue = []; const tday = today();
     for (const id in st.cards) {
       const c = st.cards[id]; const q = E.byId[id];
-      if (!q || c.state === 'new' || c.due > end) continue;
+      if (!q || c.state === 'new' || c.due > end || E.isReserved(q)) continue; // 全真模拟卷做之前不复习
       const e = st.err[id];
       if (e && !e.done && e.lastDay === tday) continue; // 今天刚错的：明天再滚动
       if (e && !e.done) errDue.push(q); else revDue.push(q);
@@ -659,7 +685,7 @@
   const cqCache = { key: '', m: {}, of: {} };
   function courseQsAll() {
     const all = window.COURSE || [];
-    const ck = E.bankVersion + '|' + all.length;
+    const ck = E.bankVersion + '|' + all.length + '|' + [...E.reservedSet()].join(',');
     if (cqCache.key === ck) return cqCache;
     const CM = window.COURSE_MAP || {}; const map = CM.lec || {}; const dup = CM.dup || {};
     const ok = q => q && E.gradable(q) && !(dup[q.id] && E.byId[dup[q.id]]);
@@ -757,7 +783,7 @@
   /* ---------------- 各类练习组卷 ---------------- */
   E.errorList = function (filter) {
     const st = S(); const now = Date.now(); const end = endOfToday();
-    let ids = Object.keys(st.err).filter(id => E.byId[id] && !st.err[id].done);
+    let ids = Object.keys(st.err).filter(id => E.byId[id] && !st.err[id].done && !E.isReserved(E.byId[id]));
     if (filter === 'due') ids = ids.filter(id => (!st.cards[id] || st.cards[id].due <= end) && st.err[id].lastDay !== today());
     const list = ids.map(id => E.byId[id]);
     list.sort((a, b) => (st.err[b.id].n - st.err[a.id].n) || (FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now)));

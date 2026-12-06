@@ -129,7 +129,9 @@
     if (sd) {
       const items = sp.days[0].items.sort((a, b) => b.n - a.n);
       focus = `<div class="sub" style="margin:8px 0 2px">今日${typeName[sd.type]}${items.length ? '，攻：' : ''}${items.slice(0, 5).map(i => `<a href="${kpLink(i.k.key)}">${esc(i.k.kp)}</a>`).join('、')}${items.length > 5 ? ' 等' : ''}</div>`;
-      if (sd.type === 'mock') focus += `<div class="notice">今天是模考日：先做一套限时智能模考（120 分钟），再清理到期错题。<button class="btn sm pri" data-act="mock">开始模考</button></div>`;
+      const paper = E.mockPapers()[E.today()]; const pex = paper && E.bank.exams.find(x => x.id === paper);
+      if (sd.type === 'mock') focus += paper ? `<div class="notice">今天是<b>全真模拟</b>日：做 <b>${esc(pex ? pex.label || pex.id : paper)}</b> 整套真题（之前从没刷过），限时 120 分钟，按考场节奏一次做完，做完再清理到期错题。<button class="btn sm pri" data-act="paper" data-e="${esc(paper)}" data-m="exam">开始全真模拟</button></div>`
+        : `<div class="notice">今天是模考日：先做一套限时智能模考（120 分钟），再清理到期错题。<button class="btn sm pri" data-act="mock">开始模考</button></div>`;
       if (sd.type === 'consolidate') focus += `<div class="notice">巩固周：不再学新题组，把未攻克错题清零，再用“案例分析专项”练手。</div>`;
       if (sd.type === 'final') focus += `<div class="notice">考前回顾：只做到期复习，翻看“主攻”和“稳拿分”考点的要点卡，早点休息。</div>`;
     }
@@ -391,7 +393,7 @@
     const typeCls = { learn: 'brand', mock: 'acc', consolidate: 'warn', final: 'ok' };
     const cp = E.coursePlan(); let cpd = null;
     if (cp) { cpd = {}; cp.days.forEach(d => { cpd[d.date] = (d.off === 0 ? cp.doneToday : []).concat(d.items); }); }
-    let h = `<h1>冲刺计划</h1>`;
+    let h = `<h1>冲刺计划</h1>`; const mp = E.mockPapers();
     if (cp) h += `<div class="banner info" style="font-size:14px">新题已经跟网课课程表对齐：哪天上哪一讲，那天就做这一讲对应的全部真题（共 ${sp ? sp.total : ''} 道，每道题都归到了某一讲）。<a href="#/course">看课程表 →</a></div>`;
     if (!sp) { $('#view').innerHTML = h + '<div class="card">请先在设置中填写考试日期。</div>'; return; }
     if (E.bank.source === 'sample') h += `<div class="banner">冲刺计划基于四川真题库生成，请先导入真题库。<button class="btn sm pri" data-act="fetch-bank">一键获取</button></div>`;
@@ -403,7 +405,7 @@
     h += `<div class="card"><div class="row between"><h2>日历</h2><span class="sub">每天根据实际进度自动重排</span></div><table class="t">
       <tr><th>日期</th><th>类型</th>${cpd ? '<th>网课</th>' : ''}<th>${sp.unit === 'q' ? '新题（按考点）' : '新题组'}</th><th class="right">${sp.unit === 'q' ? '题数' : '个数'}</th></tr>
       ${sp.days.map((x, i) => `<tr${i === 0 ? ' style="background:var(--brand2)"' : ''}><td class="num" style="white-space:nowrap">${x.date.slice(5)}${i === 0 ? ' 今天' : ''}</td><td><span class="badge ${typeCls[x.type]}">${typeName[x.type]}</span></td>${cpd ? `<td class="sub">${(cpd[x.date] || []).map(c => `<a href="#/course">${esc(c.sub === '自学' ? '自学·' + c.title : c.sub + c.n + ' ' + c.title)}</a>`).join('<br>')}</td>` : ''}
-        <td>${x.type === 'learn' ? x.items.sort((a, b) => b.n - a.n).map(it => `<a href="${kpLink(it.k.key)}">${esc(it.k.kp)}</a><span class="sub">×${it.n}</span>`).join('、') : x.type === 'mock' ? '限时智能模考 + 清理错题' : x.type === 'consolidate' ? '错题清零 · 二刷高频题组 · 案例分析专项' : '只看要点卡和到期复习'}</td>
+        <td>${x.type === 'learn' ? x.items.sort((a, b) => b.n - a.n).map(it => `<a href="${kpLink(it.k.key)}">${esc(it.k.kp)}</a><span class="sub">×${it.n}</span>`).join('、') : x.type === 'mock' ? (mp[x.date] ? `<b>全真模拟</b>：${esc((E.bank.exams.find(e => e.id === mp[x.date]) || {}).label || mp[x.date])}` : '限时智能模考 + 清理错题') : x.type === 'consolidate' ? '错题清零 · 二刷高频题组 · 案例分析专项' : '只看要点卡和到期复习'}</td>
         <td class="right num">${x.groups.length || ''}</td></tr>`).join('')}
     </table></div>`;
 
@@ -541,7 +543,7 @@
         <span style="margin-left:auto"><button class="btn sm ghost" data-act="fav" data-q="${q.id}">${S().fav[q.id] ? '★ 已收藏' : '☆ 收藏'}</button></span></div>`;
     if (q.mat && E.bank.materials[q.mat]) h += `<div class="mat">${esc(E.bank.materials[q.mat])}</div>`;
     h += `<div class="stem">${esc(q.stem)}</div>`;
-    if (!E.gradable(q)) {
+    if (!E.answerable(q)) {
       h += a.state === 'ask' ? `<div class="q-actions"><button class="btn pri" data-act="reveal">查看参考答案</button></div>` :
         `<div class="fb"><div class="expl">${esc(q.expl || '暂无参考答案')}</div>${a.state === 'self' ? `<div class="q-actions"><span class="sub">对照参考答案，你能答出要点吗？</span><button class="btn" data-act="self" data-v="1">能答出</button><button class="btn" data-act="self" data-v="0">答不全</button></div>` : ''}</div>`;
     } else {
@@ -812,7 +814,7 @@
     }
     const exams = E.bank.exams.slice().sort((a, b) => (b.date || b.id).localeCompare(a.date || a.id));
     h += `<div class="card"><h2>历年真题整卷</h2><table class="t"><tr><th>考试</th><th class="right">题数</th><th class="right">最好成绩</th><th></th></tr>
-      ${exams.map(e => { const n = (E.byExam[e.id] || []).filter(E.gradable).length; return `<tr><td>${esc(e.label || e.id)}</td><td class="right num">${n}</td><td class="right num">${best[e.id] != null ? pct(best[e.id], 1) : '—'}</td><td class="right" style="white-space:nowrap"><button class="btn sm" data-act="paper" data-e="${esc(e.id)}" data-m="practice">练习</button> <button class="btn sm" data-act="paper" data-e="${esc(e.id)}" data-m="exam">限时</button></td></tr>`; }).join('')}</table></div>`;
+      ${exams.map(e => { const n = (E.byExam[e.id] || []).filter(E.answerable).length; const rv = E.reservedSet().has(e.id); const when = rv && Object.entries(E.mockPapers()).find(([d, id]) => id === e.id); return `<tr><td>${esc(e.label || e.id)}${rv ? ` <span class="badge acc">留作全真模拟${when ? ' · ' + when[0].slice(5) : ''}</span>` : ''}</td><td class="right num">${n}</td><td class="right num">${best[e.id] != null ? pct(best[e.id], 1) : '—'}</td><td class="right" style="white-space:nowrap">${rv ? '' : `<button class="btn sm" data-act="paper" data-e="${esc(e.id)}" data-m="practice">练习</button> `}<button class="btn sm${rv ? ' pri' : ''}" data-act="paper" data-e="${esc(e.id)}" data-m="exam">${rv ? '全真模拟' : '限时'}</button></td></tr>`; }).join('')}</table></div>`;
     $('#view').innerHTML = h;
   };
 
@@ -1096,7 +1098,10 @@
       }
       case 'paper': {
         const ex = E.bank.exams.find(x => x.id === el.dataset.e);
-        const list = (E.byExam[el.dataset.e] || []).filter(E.gradable);
+        const list = (E.byExam[el.dataset.e] || []).filter(E.answerable);
+        const rv = E.reservedSet().has(el.dataset.e);
+        if (rv && el.dataset.m !== 'exam') { App.toast('这套卷留作全真模拟，请用“限时”整套做'); break; }
+        if (rv) { const when = Object.entries(E.mockPapers()).find(([d, id]) => id === el.dataset.e); if (when && when[0] > E.today() && !confirm(`这套卷原定 ${when[0].slice(5)} 做全真模拟，现在就做吗？做过之后它的题会进入正常复习。`)) break; }
         startSession({ title: ex ? (ex.label || ex.id) : '真题', kind: el.dataset.m === 'exam' ? 'exam' : 'paper', mode: el.dataset.m, list, timeLimit: 120, examId: el.dataset.e });
         break;
       }
@@ -1200,7 +1205,7 @@
     const a = session.ans[q.id + '#' + session.i];
     if (!a) return;
     if (a.state === 'ask') {
-      if (idx >= 0 && idx < q.options.length && E.gradable(q)) { e.preventDefault(); const b = document.querySelector(`[data-act="pick"][data-c="${L[idx]}"]`); b && b.click(); }
+      if (idx >= 0 && idx < q.options.length && E.answerable(q)) { e.preventDefault(); const b = document.querySelector(`[data-act="pick"][data-c="${L[idx]}"]`); b && b.click(); }
       else if (e.key === 'Enter') { e.preventDefault(); submitPractice(false); }
       else if (e.key === '?' || e.key === '/') { e.preventDefault(); submitPractice(true); }
     } else if (a.state === 'fb' && (e.key === 'Enter' || e.key === 'ArrowRight' || e.key === ' ')) { e.preventDefault(); nextQ(); }
