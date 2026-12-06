@@ -50,7 +50,7 @@
     return state;
   }
   let saveTimer = null;
-  function save(now) {
+  function save(now, quiet) {
     if (state.log.length > 30000) state.log = state.log.slice(-25000);
     const write = () => {
       try { localStorage.setItem(KEY, JSON.stringify(state)); }
@@ -58,6 +58,13 @@
     };
     clearTimeout(saveTimer);
     if (now) write(); else saveTimer = setTimeout(write, 300);
+    if (!quiet && global.Sync) global.Sync.touch(); // 有改动就安排一次多设备同步
+  }
+  /** 同步合并后整体替换进度（不再触发同步） */
+  function replace(obj) {
+    state = Object.assign(blank(), obj);
+    state.settings = Object.assign({}, DEFAULT_SETTINGS, obj.settings || {});
+    save(true, true);
   }
   function exportJSON() { return JSON.stringify(state); }
   function importJSON(text) {
@@ -131,7 +138,7 @@
   }
 
   global.Store = {
-    load, save, exportJSON, importJSON, reset, get s() { return state; },
+    load, save, replace, exportJSON, importJSON, reset, get s() { return state; },
     bankGet, bankPut, bankClear, parseBankText, normalizeBank, DEFAULT_SETTINGS
   };
 })(window);

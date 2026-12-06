@@ -152,6 +152,7 @@
         ${focus}
         <div style="margin-top:12px">${nothing ? '<div class="muted">今日任务已完成 ✓ 可以做一组“案例分析专项”或回看要点卡。</div>' : '<button class="btn pri big" data-act="start-today" style="width:100%">开始今日学习</button>'}</div>
         <div class="sub" style="margin-top:8px">今日已做 ${todayD.n} 题，正确率 ${todayD.n ? pct(todayD.ok / todayD.n) : '—'}</div>
+        <div class="sub" id="sync-foot" style="margin-top:4px">${window.Sync && Sync.on() ? syncLine() : '<a href="#/settings">在 iPhone / iPad 间同步进度 →</a>'}</div>
       </div></div>`;
 
     h += `<div class="grid g4" style="margin-bottom:14px">
@@ -628,6 +629,7 @@
 
   function finishSession() {
     session.done = true; session.end = Date.now();
+    if (window.Sync) Sync.flush(); // 做完一组马上同步
     go('#/result');
   }
 
@@ -857,6 +859,37 @@
   };
 
   /* ================= 设置 ================= */
+  /* ---------- 多设备同步 ---------- */
+  function syncLine() {
+    if (!window.Sync || !Sync.on()) return '';
+    const s = Sync.status();
+    const t = s.at ? new Date(s.at) : null;
+    const when = t ? (E.today(t) === E.today() ? t.toTimeString().slice(0, 5) : `${t.getMonth() + 1}/${t.getDate()} ${t.toTimeString().slice(0, 5)}`) : '—';
+    return s.busy ? '☁ 正在同步…' : s.err ? `<span style="color:var(--bad)">☁ 同步失败：${esc(s.err)}</span>` : `☁ 已同步 ${when}`;
+  }
+  function syncCardHtml() {
+    if (!window.Sync) return '';
+    if (Sync.on()) return `<div class="card"><h2>多设备同步 <span class="badge ok">已开启</span></h2>
+      <p class="sub" id="sync-line" style="margin-top:0">${syncLine()}</p>
+      <p class="sub">iPhone、iPad、电脑上的做题记录、错题、复习进度、课程打勾和设置会自动合并：打开网页、做完一组题、切到别的 App 时都会同步，页面开着时每 3 分钟也会检查一次。两台设备同一天都学了也不会互相覆盖。</p>
+      <div class="row"><button class="btn pri" data-act="sync-now">立即同步</button><button class="btn warn" data-act="sync-off">在本设备关闭同步</button></div></div>`;
+    return `<div class="card"><h2>多设备同步 <span class="sub">iPhone · iPad · 电脑</span></h2>
+      <p class="sub" style="margin-top:0">进度存到你自己 GitHub 账号下的一个私密 Gist 里（不公开、不会被搜索到，但拿到链接的人能看到内容，内容只有做题进度）。每台设备填一次同一个令牌就行，之后自动同步。</p>
+      <ol class="sub" style="padding-left:20px;line-height:1.9;margin:0 0 10px">
+        <li>打开 <a href="https://github.com/settings/tokens/new?scopes=gist&description=%E6%95%99%E5%9F%BA%E5%A4%87%E8%80%83%E5%90%8C%E6%AD%A5" target="_blank" rel="noopener">GitHub 新建令牌页面</a>（已自动勾好 <b>gist</b> 权限，只勾这一项）。“Expiration” 选 <b>90 days</b>（覆盖到考试），拉到最下面点 <b>Generate token</b>。</li>
+        <li>复制生成的令牌（以 <code>ghp_</code> 开头，只显示一次，可以存进备忘录），粘到下面点“连接”。</li>
+        <li>在 iPhone、iPad 等其他设备上打开本网页 → 设置 → 粘贴同一个令牌 → 连接。已经有进度的设备会自动合并，不会丢。</li></ol>
+      <div class="row"><input type="password" id="sync-token" placeholder="粘贴令牌 ghp_…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:200px"><button class="btn pri" data-act="sync-connect">连接</button></div>
+      <p class="sub" style="margin-bottom:0">令牌只保存在这台设备的浏览器里，不会进入同步内容。不想用了可以随时在 GitHub 的令牌页面删除它。</p></div>`;
+  }
+  App.onSynced = function () {
+    E.touch();
+    const h = location.hash;
+    if (!h.startsWith('#/quiz')) render();
+    App.toast('已合并其他设备的学习进度', 2500);
+  };
+  if (window.Sync) Sync.onChange(() => { const el = document.getElementById('sync-line'); if (el) el.innerHTML = syncLine(); const f = document.getElementById('sync-foot'); if (f) f.innerHTML = syncLine(); });
+
   routes.settings = function () {
     const s = S().settings; const b = E.bank;
     let h = `<h1>设置</h1><div class="card"><h2>备考计划</h2>
@@ -877,8 +910,9 @@
       <div class="card"><h2>题库</h2><p>当前：<b>${b.source === 'sample' ? '原创示例题' : '四川公招真题库'}</b>，${b.questions.length} 道题、${b.exams.length} 场考试、${E.kps.length} 个考点${b.meta && b.meta.importedAt ? `，导入于 ${new Date(b.meta.importedAt).toLocaleString()}` : ''}。</p>
         <div class="row"><button class="btn pri" data-act="fetch-bank">从网络获取四川真题库</button><label class="btn">从文件导入<input type="file" id="bank-file" accept=".js,.json,text/javascript,application/json" hidden></label>${b.source !== 'sample' ? '<button class="btn warn" data-act="drop-bank">切回示例题</button>' : ''}</div>
         <p class="sub" style="margin-bottom:0">真题数据来自开源项目 <a href="https://github.com/XianFeiXia/sc-jiaoyu-gongji" target="_blank" rel="noopener">XianFeiXia/sc-jiaoyu-gongji</a>（2014–2026 年 26 场、2280 题，含题组与考点标注）。数据只缓存在你的浏览器里，不会随本项目发布。题目 ID 保持不变，更新题库不会丢失学习记录。</p></div>
+      ${syncCardHtml()}
       <div class="card"><h2>备份与迁移</h2><p class="sub">学习记录保存在本浏览器。换设备或清理浏览器前请导出备份。</p>
-        <div class="row" style="margin-bottom:8px"><button class="btn" data-act="copy-backup">复制备份文字</button><button class="btn" data-act="paste-backup">粘贴导入</button><span class="sub">电脑和 iPad 之间同步：一边复制，微信或备忘录发过去，另一边粘贴</span></div>
+        <div class="row" style="margin-bottom:8px"><button class="btn" data-act="copy-backup">复制备份文字</button><button class="btn" data-act="paste-backup">粘贴导入</button><span class="sub">没开同步时也可以这样手动迁移：一边复制，微信或备忘录发过去，另一边粘贴</span></div>
         <div class="row"><button class="btn" data-act="export">导出备份</button><label class="btn">导入备份<input type="file" id="backup-file" accept=".json,application/json" hidden></label><button class="btn warn" data-act="reset">清空学习记录</button></div></div>`;
     $('#view').innerHTML = h;
     const bind = (id, fn) => { const el = $('#' + id); el && el.addEventListener('change', () => { fn(el); Store.save(); E.touch(); }); };
@@ -1133,6 +1167,18 @@
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `教基备考-备份-${E.today()}.json`; a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 2000); break;
       }
+      case 'sync-connect': {
+        const tok = ($('#sync-token') || {}).value || '';
+        el.disabled = true; App.toast('正在连接…', 15000);
+        try {
+          const r = await Sync.connect(tok);
+          App.toast(r === 'created' ? '同步已开启。在其他设备上填同一个令牌即可' : '已连接，并合并了云端的学习进度', 4000);
+          E.touch(); render();
+        } catch (err) { el.disabled = false; alert('连接失败：' + (err && err.message || err)); }
+        break;
+      }
+      case 'sync-now': { await Sync.run('manual'); const s = Sync.status(); App.toast(s.err ? '同步失败：' + s.err : '已同步', 3000); render(); break; }
+      case 'sync-off': if (confirm('在这台设备上关闭同步？本机的学习记录会保留，云端的也不会删除。')) { Sync.disconnect(); render(); } break;
       case 'reset': if (confirm('清空全部学习记录（做题记录、错题、设置）？此操作不可撤销，建议先导出备份。')) { Store.reset(); E.touch(); render(); App.toast('已清空'); } break;
     }
   });
@@ -1170,6 +1216,7 @@
     E.init(bank);
     if (window.Files) { try { await Files.init(); } catch (e) { console.warn(e); } }
     render();
+    if (window.Sync && Sync.on()) Sync.run('boot');
   }
   boot();
 })();
