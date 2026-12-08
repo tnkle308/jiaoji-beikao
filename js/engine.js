@@ -424,7 +424,7 @@
     const t = new Set(); for (const id in S().cards) { const q = E.byId[id]; if (q && S().cards[id].state !== 'new') t.add(q.group); } return t;
   }
   /** 当天固定下来的冲刺任务只在“排序依据”没变时有效：切换课程顺序、开关课程表后当天任务重新生成（已做过的题组不受影响） */
-  function sprintSig() { return E.courseOn() ? 'q:' + (set().courseOrder || 'video') + ':' + E.courseList().length + ':' + !!set().psyVideo : 'k'; }
+  function sprintSig() { return E.courseOn() ? 'q:' + (set().courseOrder || 'video') + ':' + E.courseList().map(c => c.id).join('') + ':' + !!set().psyVideo : 'k'; }
   function sprintFresh(sd, tday) { return !!(sd && sd.date === tday && (sd.sig || 'old') === sprintSig()); }
   E.sprint = function () {
     const d = E.daysLeft();
@@ -570,7 +570,7 @@
   E.courseRank = c => (window.COURSE || []).indexOf(c);
   /**
    * 学习顺序。
-   * 'block'（默认）：按板块清，教育学第 1～23 讲（课堂管理接在第 22 讲后）→ 法律第 1～12 讲 → 教心第 1～10 讲和教心自学块；
+   * 'block'（默认）：按板块清，教育学第 1～23 讲（课堂管理接在第 22 讲后）→ 教心第 1～10 讲和教心自学块 → 法律第 1～12 讲（2026-12-08 用户改：教心分值大、要多轮巩固先学，法律偏记忆放后面）；
    * 'video'：各科按讲次顺序，按剩余时长比例交替穿插，保证各科差不多同时学完；
    *   教心视频还没上传时（psyVideo=false），先交替学完教育学和法律，教心整体放在后面；
    *   网课没讲到的教心考点（学习动机等自学块）接在教心第 10 讲后面，课堂管理接在教育学第 22 讲后面，时政放最后一天。
@@ -590,8 +590,8 @@
     if (cm) { const i = edu.findIndex(c => c.n === 22); edu.splice(i + 1, 0, cm); }
     for (const c of selfs) if (c !== cm) psy.push(c);
     if (block) {
-      // 一个板块一个板块地清：教育学全部学完 → 法律 → 教心（含教心自学块），时政放最后一天
-      const out = [...edu, ...law, ...psy, ...all.filter(c => c.late)];
+      // 一个板块一个板块地清：教育学全部学完 → 教心（含教心自学块）→ 法律，时政放最后一天
+      const out = [...edu, ...psy, ...law, ...all.filter(c => c.late)];
       orderCache = { key, list: out };
       return out;
     }
