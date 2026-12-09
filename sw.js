@@ -1,9 +1,9 @@
 /* 离线缓存：添加到主屏幕后断网也能打开（题库本身缓存在 IndexedDB 中） */
-const CACHE = 'jjbk-v25';
+const CACHE = 'jjbk-v26';
 const ASSETS = [
-  './', './index.html', './manifest.json', './css/app.css?v=25',
-  './data/knowledge.js?v=25', './data/sample.js?v=25', './data/cards-edu.js?v=25', './data/cards-psy.js?v=25', './data/cards-law.js?v=25', './data/course.js?v=25', './data/course-map.js?v=25',
-  './js/fsrs.js?v=25', './js/store.js?v=25', './js/engine.js?v=25', './js/files.js?v=25', './js/sync.js?v=25', './js/app.js?v=25',
+  './', './index.html', './manifest.json', './css/app.css?v=26',
+  './data/knowledge.js?v=26', './data/sample.js?v=26', './data/cards-edu.js?v=26', './data/cards-psy.js?v=26', './data/cards-law.js?v=26', './data/course.js?v=26', './data/course-map.js?v=26',
+  './js/fsrs.js?v=26', './js/store.js?v=26', './js/engine.js?v=26', './js/files.js?v=26', './js/sync.js?v=26', './js/app.js?v=26',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
 ];
 self.addEventListener('install', e => {

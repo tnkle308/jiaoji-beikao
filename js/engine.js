@@ -588,7 +588,8 @@
     const selfs = all.filter(c => c.sub === '自学' && !c.late);
     const cm = selfs.find(c => c.kps.some(k => k.startsWith('德育与班级管理|')));
     if (cm) { const i = edu.findIndex(c => c.n === 22); edu.splice(i + 1, 0, cm); }
-    for (const c of selfs) if (c !== cm) psy.push(c);
+    // 自学块：blk 标了 E / L 的接在教育学 / 法律后面（“网课没讲到的真题”），其余接在教心后面
+    for (const c of selfs) if (c !== cm) (c.blk === 'E' ? edu : c.blk === 'L' ? law : psy).push(c);
     if (block) {
       // 一个板块一个板块地清：教育学全部学完 → 教心（含教心自学块）→ 法律，时政放最后一天
       const out = [...edu, ...psy, ...law, ...all.filter(c => c.late)];
@@ -680,7 +681,8 @@
     return base.slice().sort((a, b) => (rank[a.key] ?? 999) - (rank[b.key] ?? 999));
   };
   /** 每讲对应的真题（逐题，不是只挑代表题）：
-   *  data/course-map.js 预先用课件原文把每道四川统考真题分到最像的一讲（先看考点，再比课件文字），保证每讲的知识点都有题、每道题都归到某一讲；
+   *  data/course-map.js 预先把每道四川统考真题分到“学到才出”的那一讲（课件收录的真题放在收录它的讲次；其余看答案要用的知识第一次讲到的讲次；
+   *  课件里找不到的放进各科最后的“网课没讲到的真题”块），不硬塞进不相干的讲次；
    *  题库更新后新出现的题，按考点 + 关键词兜底分配。历年原样重考的题只做最新的一次。 */
   const cqCache = { key: '', m: {}, of: {} };
   function courseQsAll() {
