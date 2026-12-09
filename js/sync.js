@@ -12,28 +12,49 @@
   const Sync = global.Sync = {};
   let cfg = {}; try { cfg = JSON.parse(localStorage.getItem(CFG_KEY) || '{}'); } catch (e) { cfg = {}; }
   const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { } };
-  let busy = null, dirty = false, timer = null, lastErr = '', listeners = [];
+  let busy = null, busyAt = 0, runId = 0, dirty = false, timer = null, retryTimer = null, lastErr = '', errKind = '', listeners = [];
   Sync.on = () => !!(cfg.token && cfg.gist);
-  Sync.status = () => ({ on: Sync.on(), at: cfg.at || 0, err: lastErr, busy: !!busy, dirty });
+  Sync.status = () => ({ on: Sync.on(), at: cfg.at || 0, err: lastErr, errKind, busy: !!busy, dirty });
   Sync.onChange = fn => listeners.push(fn);
   const emit = () => listeners.forEach(fn => { try { fn(Sync.status()); } catch (e) { } });
 
   /* ---------------- GitHub Gist ---------------- */
+  const NET_MSG = '连不上 GitHub（国内网络有时不稳定），稍后自动重试；一直失败可以换个网络或开加速器';
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const fail = (msg, kind, status) => { const e = new Error(msg); e.kind = kind; e.status = status; return e; };
+  /** 一次请求：25 秒超时；网络错误、超时、5xx、409 自动重试 2 次 */
   async function gh(path, opts) {
     opts = opts || {};
-    const r = await fetch(API + path, {
-      method: opts.method || 'GET', cache: 'no-store',
-      headers: Object.assign({ Authorization: 'Bearer ' + (opts.token || cfg.token), Accept: 'application/vnd.github+json' }, opts.body ? { 'Content-Type': 'application/json' } : {}),
-      body: opts.body ? JSON.stringify(opts.body) : undefined
-    });
-    if (r.status === 401) throw new Error('令牌无效或已过期，请到设置里重新填写');
-    if (r.status === 403 || r.status === 404) {
-      const t = await r.text().catch(() => '');
-      throw new Error(/rate limit/i.test(t) ? 'GitHub 请求太频繁，稍后会自动重试' : '令牌没有 Gist 权限（创建令牌时要勾选 gist）');
+    const waits = [1500, 4000];
+    for (let i = 0; ; i++) {
+      let r;
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const to = setTimeout(() => ctl && ctl.abort(), Sync.TIMEOUT);
+      try {
+        r = await fetch(API + path, {
+          method: opts.method || 'GET', cache: 'no-store', signal: ctl ? ctl.signal : undefined,
+          headers: Object.assign({ Authorization: 'Bearer ' + (opts.token || cfg.token), Accept: 'application/vnd.github+json' }, opts.body ? { 'Content-Type': 'application/json' } : {}),
+          body: opts.body ? JSON.stringify(opts.body) : undefined
+        });
+      } catch (e) {
+        // Safari 断网/被系统挂起时报 TypeError "Load failed"；超时是 AbortError
+        if (i < waits.length) { await sleep(waits[i]); continue; }
+        throw fail(NET_MSG, 'net');
+      } finally { clearTimeout(to); }
+      if ((r.status >= 500 || r.status === 409) && i < waits.length) { await sleep(waits[i]); continue; }
+      if (r.status === 401) throw fail('令牌无效或已过期，请到设置里关闭同步后重新填写令牌', 'auth', 401);
+      if (r.status === 403 || r.status === 429) {
+        const t = await r.text().catch(() => '');
+        if (r.status === 429 || /rate limit/i.test(t) || r.headers.get('x-ratelimit-remaining') === '0') throw fail('GitHub 请求太频繁，稍后会自动重试', 'net', r.status);
+        throw fail('令牌没有 Gist 权限（创建令牌时要勾选 gist），请重新生成令牌', 'auth', 403);
+      }
+      if (r.status === 404) throw fail('找不到云端同步文件', 'notfound', 404);
+      if (r.status >= 500) throw fail('GitHub 服务器暂时出错（' + r.status + '），稍后自动重试', 'net', r.status);
+      if (!r.ok) throw fail('GitHub 返回 ' + r.status, 'other', r.status);
+      try { return await r.json(); } catch (e) { throw fail(NET_MSG, 'net'); }
     }
-    if (!r.ok) throw new Error('GitHub 返回 ' + r.status);
-    return r.json();
   }
+  Sync.TIMEOUT = 25000;
   async function findGist(token) {
     for (let page = 1; page <= 10; page++) {
       const list = await gh(`/gists?per_page=100&page=${page}`, { token });
@@ -47,13 +68,30 @@
     const g = await gh('/gists/' + cfg.gist);
     const f = g.files && g.files[FILE]; if (!f) return null;
     let text = f.content;
-    if (f.truncated) { const r = await fetch(f.raw_url, { cache: 'no-store' }); if (!r.ok) throw new Error('读取云端进度失败'); text = await r.text(); }
-    const obj = JSON.parse(text); // 只做 JSON 解析
+    if (f.truncated) {
+      let r;
+      try { r = await fetch(f.raw_url, { cache: 'no-store' }); } catch (e) { throw fail(NET_MSG, 'net'); }
+      if (!r.ok) throw fail('读取云端进度失败（' + r.status + '），稍后自动重试', 'net', r.status);
+      text = await r.text();
+    }
+    let obj; try { obj = JSON.parse(text); } catch (e) { obj = null; } // 只做 JSON 解析；云端文件坏了就当作没有，用本机进度覆盖
     return obj && obj.app === 'jjbk' && obj.state && typeof obj.state === 'object' ? obj : null;
   }
+  const payload = state => JSON.stringify({ app: 'jjbk', v: 1, at: Date.now(), device: deviceName(), state });
   async function push(state) {
-    const content = JSON.stringify({ app: 'jjbk', v: 1, at: Date.now(), device: deviceName(), state });
-    await gh('/gists/' + cfg.gist, { method: 'PATCH', body: { files: { [FILE]: { content } } } });
+    await gh('/gists/' + cfg.gist, { method: 'PATCH', body: { files: { [FILE]: { content: payload(state) } } } });
+  }
+  async function createGist(token, state) {
+    const g = await gh('/gists', { token, method: 'POST', body: { description: '教基备考 · 学习进度同步（网页自动生成，请勿手动修改）', public: false, files: { [FILE]: { content: payload(state) } } } });
+    return g.id;
+  }
+  /** 云端同步文件找不到了（被删了或记录的编号不对）：先按文件名重新找，找不到就新建一个 */
+  async function relocate(state) {
+    const id = await findGist(cfg.token);
+    if (id && id !== cfg.gist) { cfg.gist = id; saveCfg(); return 'found'; }
+    cfg.gist = await createGist(cfg.token, state); saveCfg();
+    try { localStorage.removeItem(BASE_KEY); } catch (e) { }
+    return 'created';
   }
   function deviceName() {
     const ua = navigator.userAgent;
@@ -138,14 +176,21 @@
   function setBase(s) { try { localStorage.setItem(BASE_KEY, JSON.stringify(baseOf(s))); } catch (e) { console.warn('同步基线保存失败', e); } }
 
   /* ---------------- 一次完整同步：拉取 → 合并 → 上传 ---------------- */
+  Sync.STUCK = 120000;
+  Sync.RETRY = 30000;
   Sync.run = function (why) {
     if (!Sync.on()) return Promise.resolve(false);
-    if (busy) return busy;
-    busy = (async () => {
+    // iOS 切到后台时，正在进行的请求可能被挂起、永远不返回：超过 2 分钟的就当作卡死，重新开始
+    if (busy && Date.now() - busyAt < Sync.STUCK) return busy;
+    const my = ++runId; busyAt = Date.now();
+    const p = (async () => {
       emit();
       let changed = false;
       try {
-        const remote = await pull();
+        let remote;
+        try { remote = await pull(); }
+        catch (e) { if (e.kind !== 'notfound') throw e; await relocate(Store.s); remote = await pull(); }
+        if (my !== runId) return false; // 已经有更新的一次同步接手了
         const local = Store.s;
         const before = JSON.stringify(local);
         dirty = false;
@@ -156,17 +201,28 @@
           if (after !== before) { Store.replace(merged); changed = true; }
           needPush = after !== JSON.stringify(remote.state);
         }
-        if (needPush) await push(merged);
+        if (needPush) {
+          try { await push(merged); }
+          catch (e) { if (e.kind !== 'notfound') throw e; await relocate(merged); await push(merged); }
+        }
         setBase(merged);
-        cfg.at = Date.now(); saveCfg(); lastErr = '';
+        cfg.at = Date.now(); saveCfg(); lastErr = ''; errKind = '';
+        clearTimeout(retryTimer);
       } catch (e) {
-        lastErr = e.message || String(e); dirty = true;
+        if (my !== runId) return false;
+        dirty = true;
+        const kind = e.kind || 'other';
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        // 页面在后台时的网络失败（iOS 切 App 时常见）不提示，回到页面会重新同步
+        if (!(kind === 'net' && hidden)) { lastErr = e.message || String(e); errKind = kind; }
+        if (kind === 'net') { clearTimeout(retryTimer); retryTimer = setTimeout(() => Sync.run('retry'), Sync.RETRY); }
         console.warn('同步失败', e);
-      } finally { busy = null; emit(); }
+      } finally { if (my === runId) busy = null; emit(); }
       if (changed && global.App && App.onSynced) App.onSynced();
       return changed;
     })();
-    return busy;
+    busy = p;
+    return p;
   };
   /** 本机有改动：20 秒内没有新改动就同步一次 */
   Sync.touch = function () {
@@ -182,9 +238,7 @@
     if (!/^(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|[0-9a-f]{40})$/.test(token)) throw new Error('令牌格式不对：应以 ghp_ 或 github_pat_ 开头');
     let id = await findGist(token);
     if (!id) {
-      const content = JSON.stringify({ app: 'jjbk', v: 1, at: Date.now(), device: deviceName(), state: Store.s });
-      const g = await gh('/gists', { token, method: 'POST', body: { description: '教基备考 · 学习进度同步（网页自动生成，请勿手动修改）', public: false, files: { [FILE]: { content } } } });
-      id = g.id;
+      id = await createGist(token, Store.s);
       cfg = { token, gist: id, at: Date.now() }; saveCfg(); setBase(Store.s);
       return 'created';
     }

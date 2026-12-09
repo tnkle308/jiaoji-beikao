@@ -867,7 +867,9 @@
     const s = Sync.status();
     const t = s.at ? new Date(s.at) : null;
     const when = t ? (E.today(t) === E.today() ? t.toTimeString().slice(0, 5) : `${t.getMonth() + 1}/${t.getDate()} ${t.toTimeString().slice(0, 5)}`) : '—';
-    return s.busy ? '☁ 正在同步…' : s.err ? `<span style="color:var(--bad)">☁ 同步失败：${esc(s.err)}</span>` : `☁ 已同步 ${when}`;
+    if (s.busy) return '☁ 正在同步…';
+    if (s.err && s.errKind === 'net') return `<span class="sub">☁ 暂时没同步上（上次成功 ${when}）：${esc(s.err)}</span>`;
+    return s.err ? `<span style="color:var(--bad)">☁ 同步失败：${esc(s.err)}</span>` : `☁ 已同步 ${when}`;
   }
   function syncCardHtml() {
     if (!window.Sync) return '';
@@ -1182,7 +1184,7 @@
         } catch (err) { el.disabled = false; alert('连接失败：' + (err && err.message || err)); }
         break;
       }
-      case 'sync-now': { await Sync.run('manual'); const s = Sync.status(); App.toast(s.err ? '同步失败：' + s.err : '已同步', 3000); render(); break; }
+      case 'sync-now': { await Sync.run('manual'); const s = Sync.status(); App.toast(s.err ? (s.errKind === 'net' ? '暂时没同步上：' : '同步失败：') + s.err : '已同步', 4000); render(); break; }
       case 'sync-off': if (confirm('在这台设备上关闭同步？本机的学习记录会保留，云端的也不会删除。')) { Sync.disconnect(); render(); } break;
       case 'reset': if (confirm('清空全部学习记录（做题记录、错题、设置）？此操作不可撤销，建议先导出备份。')) { Store.reset(); E.touch(); render(); App.toast('已清空'); } break;
     }
