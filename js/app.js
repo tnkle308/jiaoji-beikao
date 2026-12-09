@@ -330,7 +330,7 @@
     const cp = E.coursePlan();
     if (!cp) { $('#view').innerHTML = h + `<div class="card">${s.course === false ? '课程表已在设置里关闭。' : '请先在设置里填写考试日期。'}</div>`; return; }
     const avail = cp.days.reduce((a, d) => a + d.budget, 0);
-    h += `<p class="sub">共 ${cp.total} 节：教育学 23 讲、法律 12 讲、教心 10 讲${s.psyVideo ? '' : '（课件已有，视频待上传）'}，加上网课还没讲到的 10 个考点自学块。${s.courseOrder === 'value' ? '<b>按“分值 × 复现率 ÷ 时长”排</b>，最值钱的先学，留出最多轮复习。' : s.courseOrder === 'block' ? '<b>按板块清</b>：先把教育学第 1～23 讲（含课堂管理）连同每讲的全部真题清完，再清教心第 1～10 讲和网课没讲到的教心考点（学习动机等），最后清法律第 1～12 讲（法律偏记忆，离考试近记得牢）；时政放在最后一天。每节课看得多细仍按分值定。' : '<b>三科交替</b>：每科从第 1 讲往后看，三科交替推进、差不多同时学完；网课没讲到的教心考点（学习动机等）接在教心第 10 讲后面。每节课看得多细仍按分值定。'}考前 7 天不再学新课。</p>
+    h += `<p class="sub">共 ${cp.total} 节：教育学 23 讲、法律 12 讲、教心 13 讲${s.psyVideo ? '' : '（视频待上传）'}，加上网课没讲到的 6 个考点自学块。${s.courseOrder === 'value' ? '<b>按“分值 × 复现率 ÷ 时长”排</b>，最值钱的先学，留出最多轮复习。' : s.courseOrder === 'block' ? '<b>按板块清</b>：先把教育学第 1～23 讲（含课堂管理）连同每讲的全部真题清完，再清教心第 1～13 讲和网课没讲到的教心考点（心理健康、品德等），最后清法律第 1～12 讲（法律偏记忆，离考试近记得牢）；时政放在最后一天。每节课看得多细仍按分值定。' : '<b>三科交替</b>：每科从第 1 讲往后看，三科交替推进、差不多同时学完；网课没讲到的教心考点（心理健康、品德等）接在教心第 13 讲后面。每节课看得多细仍按分值定。'}考前 7 天不再学新课。</p>
       <div class="card"><div class="row between"><h2>进度</h2><span class="sub">已学 ${cp.done}/${cp.total}</span></div>${bar(cp.done / cp.total, 'cover')}
         <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap">
           <label class="sub row" style="gap:4px">工作日每天可用<input type="number" id="c-wd" min="60" max="900" step="10" value="${s.minWd}" style="width:76px">分钟</label>
