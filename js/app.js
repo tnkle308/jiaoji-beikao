@@ -157,6 +157,7 @@
         <div class="sub" id="sync-foot" style="margin-top:4px">${window.Sync && Sync.on() ? syncLine() : '<a href="#/settings">在 iPhone / iPad 间同步进度 →</a>'}</div>
       </div></div>`;
 
+    h += Trend.html();
     h += `<div class="grid g4" style="margin-bottom:14px">
       <div class="stat"><div class="v">${(stats.score * 100).toFixed(0)}<span class="sub"> 分</span></div><div class="k">预测分数 <span title="各考点预计答对概率 × 考频权重，折算为百分制">ⓘ</span></div></div>
       <div class="stat"><div class="v">${stats.seen}<span class="sub">/${total}</span></div><div class="k">已学题目</div></div>
@@ -170,6 +171,7 @@
       ${weak.map(w => `<div class="kp-row" data-href="${kpLink(w.k.key)}"><div><div class="nm">${esc(w.k.kp)} ${tierBadge(w.k)}</div><div class="meta">每场约 ${w.k.ppe.toFixed(1)} 分 · 真题复现 ${pct(w.k.rep)} · 还能提 ${w.gain.toFixed(1)} 分${w.s.errs ? ` · <span style="color:var(--bad)">错题 ${w.s.errs}</span>` : ''}</div></div>${bar(w.s.mastery)}<div class="pct">${pct(w.s.mastery)}</div></div>`).join('')}
     </div>`;
     $('#view').innerHTML = h;
+    Trend.mount();
   };
 
   /* ================= 思维导图 ================= */
@@ -828,7 +830,6 @@
     const lvl = n => !n ? '' : n < 20 ? 'l1' : n < 50 ? 'l2' : n < 100 ? 'l3' : 'l4';
     const fc = E.forecast(14);
     const fmax = Math.max(1, ...fc);
-    const last30 = []; for (let i = 29; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); last30.push([E.today(d), st.days[E.today(d)]]); }
     const cal = E.calibration();
     const totalMin = Math.round(Object.values(st.days).reduce((a, d) => a + d.ms, 0) / 60000);
     const totalN = Object.values(st.days).reduce((a, d) => a + d.n, 0);
@@ -838,14 +839,15 @@
       <div class="stat"><div class="v">${stats.mastered}</div><div class="k">稳固掌握的题（R≥90%）</div></div>
       <div class="stat"><div class="v">${totalN}</div><div class="k">累计作答</div></div>
       <div class="stat"><div class="v">${Math.floor(totalMin / 60)}<span class="sub">h</span>${totalMin % 60}<span class="sub">m</span></div><div class="k">累计用时</div></div></div>`;
+    h += Trend.html();
     h += `<div class="card"><h2>各模块掌握度</h2>${E.modules.map(m => { let ms = 0, mw = 0; for (const k of m.kps) { ms += k.w * stats.kp[k.key].mastery; mw += k.w; } const v = mw ? ms / mw : 0; return `<div class="kp-row" style="cursor:default"><div><div class="nm">${esc(m.name)}</div><div class="meta">考频占比 ${pct(m.w)}</div></div>${bar(v)}<div class="pct">${pct(v)}</div></div>`; }).join('')}</div>`;
-    h += `<div class="grid g2 stack"><div class="card"><h2>未来 14 天复习量</h2><div class="vbars">${fc.map((n, i) => `<div><em>${n || ''}</em><i style="height:${(n / fmax * 100).toFixed(0)}%"></i><span>${i === 0 ? '今' : i}</span></div>`).join('')}</div><p class="sub" style="margin-bottom:0">含今天及之前积压的到期题。</p></div>
-      <div class="card"><h2>近 30 天正确率</h2><div class="vbars">${last30.map(([d, v]) => `<div title="${d} ${v ? v.n + ' 题' : ''}"><i style="height:${v && v.n ? (v.ok / v.n * 100).toFixed(0) : 0}%;${v && v.n && v.ok / v.n < 0.6 ? 'background:var(--bad)' : ''}"></i><span>${+d.slice(8)}</span></div>`).join('')}</div></div></div>`;
+    h += `<div class="card"><h2>未来 14 天复习量</h2><div class="vbars">${fc.map((n, i) => `<div><em>${n || ''}</em><i style="height:${(n / fmax * 100).toFixed(0)}%"></i><span>${i === 0 ? '今' : i}</span></div>`).join('')}</div><p class="sub" style="margin-bottom:0">含今天及之前积压的到期题。</p></div>`;
     h += `<div class="card"><h2>学习日历</h2><div class="heat">${days.map(d => { const v = st.days[d]; return `<i class="${lvl(v && v.n)}" title="${d}：${v ? v.n : 0} 题"></i>`; }).join('')}</div></div>`;
     h += `<div class="grid g2 stack"><div class="card"><h2>信心校准</h2><p class="sub">“确定”时的正确率应明显高于“不确定”时。若两者接近，说明你对自己的判断不够准，更要多标“不确定”。</p>
       <table class="t"><tr><td>标“确定”的作答</td><td class="right num">${cal.sure} 次</td><td class="right num">正确率 ${pct(cal.sureAcc)}</td></tr><tr><td>标“不确定”的作答</td><td class="right num">${cal.unsure} 次</td><td class="right num">正确率 ${pct(cal.unsureAcc)}</td></tr></table></div>
       <div class="card"><h2>错因分布</h2>${Object.keys(causeCount).length ? `<table class="t">${Object.entries(causeCount).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<tr><td>${esc(c)}</td><td class="right num">${n}</td></tr>`).join('')}</table>` : '<p class="muted">做错题后标注错因，这里会显示你最常见的失分原因。</p>'}</div></div>`;
     $('#view').innerHTML = h;
+    Trend.mount();
   };
 
   /* ================= 搜索 ================= */

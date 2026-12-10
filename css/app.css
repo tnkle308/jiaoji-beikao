@@ -311,3 +311,39 @@ body.pdf-open { overflow: hidden; }
 #pdfv .pv-in { max-width: 1100px; margin: 0 auto; }
 #pdfv .pv-p { width: 100%; background: #fff; margin: 0 auto 8px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 #pdfv .pv-p canvas { width: 100%; height: 100%; display: block; }
+
+/* 每日学习趋势 */
+.tr-range { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.tr-range button { border: 0; background: none; padding: 5px 11px; font-size: 13px; color: var(--ink2); cursor: pointer; }
+.tr-range button.on { background: var(--brand2); color: var(--ink); font-weight: 600; }
+.tr-day { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0 8px; min-height: 32px; }
+.tr-day .btn { min-height: 0; margin-left: auto; }
+.tr-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tr-tile { background: var(--panel2); border-radius: 10px; padding: 10px 12px; }
+.tr-tile .k { font-size: 12px; color: var(--ink2); }
+.tr-tile .v { font-size: 21px; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.tr-tile .v .sub { font-weight: 400; }
+.tr-meter { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 5px 0 6px; }
+.tr-meter i { display: block; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--brand) 55%, var(--panel)); }
+.tr-meter.hit i { background: var(--brand); }
+.tr-gap { font-size: 13px; line-height: 1.5; }
+.tr-gap .sub { display: block; font-size: 12px; }
+@media (max-width: 760px) { .tr-tiles { grid-template-columns: 1fr; gap: 8px; } }
+.tr-legend { display: flex; gap: 4px 16px; flex-wrap: wrap; margin: 14px 0 2px; }
+.tr-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.tr-legend i.a { background: color-mix(in srgb, var(--brand) 45%, var(--panel)); }
+.tr-legend i.b { background: var(--brand); }
+.tr-legend i.g { width: 20px; height: 0; border-top: 2px dashed var(--acc); border-radius: 0; vertical-align: 4px; }
+.tr-cap { font-size: 12px; color: var(--ink2); margin-top: 8px; }
+.tr-plots svg { display: block; }
+.tr-sel { fill: var(--panel2); }
+.tr-grid { stroke: var(--line); stroke-width: 1; }
+.tr-tx { font-size: 11px; fill: var(--ink3); }
+.tr-tx.on { fill: var(--ink); font-weight: 700; }
+.tr-bar { fill: color-mix(in srgb, var(--brand) 45%, var(--panel)); }
+.tr-bar.hit { fill: var(--brand); }
+.tr-line { fill: none; stroke: color-mix(in srgb, var(--brand) 45%, var(--panel)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tr-dot { fill: color-mix(in srgb, var(--brand) 45%, var(--panel)); stroke: var(--panel); stroke-width: 2; }
+.tr-dot.hit { fill: var(--brand); }
+.tr-goal { fill: none; stroke: var(--acc); stroke-width: 2; stroke-dasharray: 5 4; }
+.tr-hit { fill: transparent; cursor: pointer; }
