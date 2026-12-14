@@ -28,6 +28,7 @@
     m = name.match(/(?:教育法学|公基法律)冲刺([一二三四五六七八九十]+)/);
     if (m) return { lec: 'L' + pad(cn2n(m[1])), kind: br ? br.replace('有', '') : '课件' };
     m = name.match(/^冲刺(\d+)_/);
+    if (m && /20261127222443/.test(name)) return { lec: 'P11', kind: '答案版' }; // 冲刺11 的答案版（37.8MB）文件名误标成了【无答案版】
     if (m) return { lec: 'P' + pad(+m[1]), kind: /背书/.test(br) ? '背书版' : /无答案/.test(br) ? '无答案版' : /答案/.test(br) ? '答案版' : '课件' };
     return null;
   }
