@@ -17,7 +17,7 @@
     course: true,                // 按网课课程表安排每天的新课
     courseOrder: 'block',        // block 按板块（教育学 → 法律 → 教心）/ video 三科交替 / value 按分值排
     minWd: 240, minWe: 480,      // 工作日 / 周末每天可用于备考的分钟数
-    psyVideo: true,              // 教心视频是否已上传（2026-12-08 起 13 讲视频都有了）
+    psyVideo: true,              // 教心视频是否已上传（2026-12-14 起 16 讲视频和课件都齐了）
     theme: 'auto'
   };
 
@@ -53,6 +53,16 @@
       const co = state.course || {}, mv = (to, from) => { if (!co[to] && from.every(f => co[f] && co[f].done)) co[to] = Object.assign({}, co[from[0]]); };
       mv('P13', ['S01']); mv('P11', ['S07']); mv('P12', ['S06', 'S04']);
       state.settings.psyV13 = true;
+    }
+    // 2026-12-14 教心改为 16 讲（课件到齐）：原来推测的第 12 讲（迁移+策略）拆成第 13、14 讲，第 13 讲（动机）改为第 15 讲；
+    // 品德、心理健康、认知风格自学块并入第 12、16 讲。已学完的进度跟着搬过去
+    if (!state.settings.psyV16) {
+      const co = state.course || {}, o = Object.assign({}, co), ok = (...ks) => ks.every(k => o[k] && o[k].done);
+      delete co.P13; delete co.S02; delete co.S05;
+      const put = (to, from) => { if (!co[to] && ok(...from)) co[to] = Object.assign({}, o[from[0]]); };
+      put('P15', ['P13']); put('P13', ['P12']); put('P14', ['P12']); put('P12', ['S05', 'P12']); put('P16', ['S02', 'S03']);
+      if (o.P12 && !ok('S05', 'P12')) delete co.P12;
+      state.settings.psyV16 = true;
     }
     return state;
   }
