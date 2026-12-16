@@ -151,7 +151,7 @@
         <div class="plan-line"><span>错题滚动 <span class="sub">到期未攻克</span></span><b>${plan.errDue.length}</b></div>
         <div class="plan-line"><span>到期复习 <span class="sub">按遗忘曲线</span></span><b>${plan.revDue.length}</b></div>
         <div class="plan-line"><span>${sd ? (sd.unit === 'q' ? '已学课程的真题 <span class="sub">打勾学完的讲次里还没做的</span>' : '新题组代表题 <span class="sub">含变式巩固</span>') : `新题 <span class="sub">今日配额 ${plan.quota}</span>`}</span><b>${plan.newLeft}</b></div>
-        ${focus}
+        ${focus}${nothing ? '' : '<div class="sub" style="margin-top:6px">做题顺序：① 最近 3 天新学的（含今天新题）→ ② 隔了 5 天以上没练的 → ③ 前几天刚练过的</div>'}
         <div style="margin-top:12px">${nothing ? '<div class="muted">今日任务已完成 ✓ 可以做一组“案例分析专项”或回看要点卡。</div>' : '<button class="btn pri big" data-act="start-today" style="width:100%">开始今日学习</button>'}</div>
         <div class="sub" style="margin-top:8px">今日已做 ${todayD.n} 题，正确率 ${todayD.n ? pct(todayD.ok / todayD.n) : '—'}</div>
         <div class="sub" id="sync-foot" style="margin-top:4px">${window.Sync && Sync.on() ? syncLine() : '<a href="#/settings">在 iPhone / iPad 间同步进度 →</a>'}</div>
@@ -541,7 +541,7 @@
     let h = `<div class="row between" style="margin-bottom:6px"><b>${esc(session.title)}</b><span class="row"><span class="sub num">${session.i + 1} / ${total}</span><button class="btn sm ghost" data-act="quit">结束</button></span></div>
       <div class="q-prog"><i style="width:${(session.i / total * 100).toFixed(1)}%"></i></div>
       <div class="card">
-      <div class="q-top">${qBadges(q)}${tag ? `<span class="badge acc">${esc(tag)}</span>` : ''}${S().err[q.id] && !S().err[q.id].done ? `<span class="badge bad">错题 ×${S().err[q.id].n || 0}</span>` : ''}
+      <div class="q-top">${qBadges(q)}${session.kind === 'today' && E.todayStage[q.id] ? `<span class="badge brand">${E.todayStage[q.id]}</span>` : ''}${tag ? `<span class="badge acc">${esc(tag)}</span>` : ''}${S().err[q.id] && !S().err[q.id].done ? `<span class="badge bad">错题 ×${S().err[q.id].n || 0}</span>` : ''}
         <span style="margin-left:auto"><button class="btn sm ghost" data-act="fav" data-q="${q.id}">${S().fav[q.id] ? '★ 已收藏' : '☆ 收藏'}</button></span></div>`;
     if (q.mat && E.bank.materials[q.mat]) h += `<div class="mat">${esc(E.bank.materials[q.mat])}</div>`;
     h += `<div class="stem">${esc(q.stem)}</div>`;

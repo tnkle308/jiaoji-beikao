@@ -770,17 +770,33 @@
     return { errDue, revDue, quota, newLeft };
   };
 
+  /* 今日学习的出题顺序（2026-12-16 按用户要求）：
+   *   ① 新学：最近 3 天第一次学的题（趁热复习，加强记忆）+ 今天的新题；
+   *   ② 久远：上次练习已经过去 ≥5 天的到期题，隔得越久越先做；
+   *   ③ 中间：其余到期题（练过没几天）。
+   * 错题和普通复习按同样的时间规则分段，每段里相邻题尽量来自不同考点（材料题保持连续）。 */
+  E.STAGE_RECENT = 3; E.STAGE_OLD = 5;
+  E.todayStage = {};
   E.buildToday = function () {
-    const p = E.todayPlan();
+    const p = E.todayPlan(); const st = S(); const now = Date.now();
     const newQs = p.newList || E.pickNew(p.newLeft);
     const errs = p.errDue.slice(0, 40);
     const revs = p.revDue.slice(0, 120);
-    // 先错题热身，再把复习题与新题交错
-    const rest = [];
-    const a = revs.slice(), b = E.interleave(newQs);
-    while (a.length || b.length) { if (a.length) rest.push(a.shift()); if (a.length) rest.push(a.shift()); if (b.length) rest.push(b.shift()); }
-    return { list: E.interleave(errs).concat(rest), counts: { err: errs.length, rev: revs.length, nw: newQs.length } };
+    const recentFrom = FSRS.startOfDay(now) - E.STAGE_RECENT * DAY;
+    const gap = q => now - ((st.cards[q.id] || {}).last || 0);
+    const A = [], B = [], C = [];
+    for (const q of errs.concat(revs)) {
+      const c = st.cards[q.id] || {};
+      if ((c.seenAt || 0) >= recentFrom) A.push(q); else if (gap(q) >= E.STAGE_OLD * DAY) B.push(q); else C.push(q);
+    }
+    const byGap = (a, b) => gap(b) - gap(a);
+    A.sort((a, b) => (st.cards[b.id].seenAt || 0) - (st.cards[a.id].seenAt || 0)); B.sort(byGap); C.sort(byGap);
+    const sA = E.interleave(A).concat(E.interleave(newQs)), sB = E.interleave(B), sC = E.interleave(C);
+    E.todayStage = {};
+    for (const [arr, name] of [[sA, '① 新学巩固'], [sB, '② 久远回顾'], [sC, '③ 近期复习']]) for (const q of arr) E.todayStage[q.id] = name;
+    return { list: sA.concat(sB, sC), counts: { err: errs.length, rev: revs.length, nw: newQs.length, a: sA.length, b: sB.length, c: sC.length } };
   };
+
 
   /* ---------------- 各类练习组卷 ---------------- */
   E.errorList = function (filter) {
