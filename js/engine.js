@@ -20,7 +20,7 @@
   E.endOfToday = endOfToday;
 
   /** 有标准答案、能自动判分 */
-  E.answerable = q => !!(q.answer && q.options && q.options.length);
+  E.answerable = q => !!(q.answer && q.options && q.options.length && !q.broken);
   /* 留作考前全真模拟的整卷：做完这套模考之前，它的题不进任何刷题、复习、变式、智能模考（2025 年第二次、2026 年第一次统考） */
   E.RESERVE_DEFAULT = ['2025-2', '2026-1'];
   E.reserveList = () => set().reserveExams || E.RESERVE_DEFAULT;
@@ -67,6 +67,7 @@
   }
 
   E.init = function (rawBank) {
+    if (global.FixBank) FixBank.fix(rawBank); // 识别错误的题自动纠正，修不好的标 broken
     E.rawBank = rawBank;
     const bank = scFilter(rawBank);
     B = bank; E.bank = bank;
@@ -331,7 +332,7 @@
     const st = S(); const errDue = [], revDue = []; const tday = today();
     for (const id in st.cards) {
       const c = st.cards[id]; const q = E.byId[id];
-      if (!q || c.state === 'new' || c.due > end || E.isReserved(q)) continue; // 全真模拟卷做之前不复习
+      if (!q || q.broken || c.state === 'new' || c.due > end || E.isReserved(q)) continue; // 全真模拟卷做之前不复习
       const e = st.err[id];
       if (e && !e.done && e.lastDay === tday) continue; // 今天刚错的：明天再滚动
       if (e && !e.done) errDue.push(q); else revDue.push(q);
@@ -801,7 +802,7 @@
   /* ---------------- 各类练习组卷 ---------------- */
   E.errorList = function (filter) {
     const st = S(); const now = Date.now(); const end = endOfToday();
-    let ids = Object.keys(st.err).filter(id => E.byId[id] && !st.err[id].done && !E.isReserved(E.byId[id]));
+    let ids = Object.keys(st.err).filter(id => E.byId[id] && !E.byId[id].broken && !st.err[id].done && !E.isReserved(E.byId[id]));
     if (filter === 'due') ids = ids.filter(id => (!st.cards[id] || st.cards[id].due <= end) && st.err[id].lastDay !== today());
     const list = ids.map(id => E.byId[id]);
     list.sort((a, b) => (st.err[b.id].n - st.err[a.id].n) || (FSRS.cardR(st.cards[a.id], now) - FSRS.cardR(st.cards[b.id], now)));

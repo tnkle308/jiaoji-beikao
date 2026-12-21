@@ -491,7 +491,7 @@
   };
 
   function qStatic(q, showAns) {
-    let h = `<div class="q-top">${qBadges(q)}</div>`;
+    let h = `<div class="q-top">${qBadges(q)}</div>${q.broken ? `<div class="notice" style="border-color:var(--bad)">⚠ 这道题的数据有缺陷，已从刷题、复习和模考中去掉：${esc(q.broken)}</div>` : ''}`;
     if (q.mat && E.bank.materials[q.mat]) h += `<div class="mat">${esc(E.bank.materials[q.mat])}</div>`;
     h += `<div class="stem" style="font-size:15px">${esc(q.stem)}</div><div class="opts">`;
     q.options.forEach((o, i) => { const right = showAns && q.answer && q.answer.includes(L[i]); h += `<div class="opt ${right ? 'right' : ''}" style="cursor:default"><span class="L">${L[i]}</span><span>${esc(o)}</span></div>`; });
