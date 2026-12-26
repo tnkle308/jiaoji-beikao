@@ -5,22 +5,22 @@
   'use strict';
   const F = global.Final = {};
   const E = Engine;
-  const PLAN_DAY = '2026-12-26', MOCK = '2026-1'; // 时间表只在这一天显示
+  const MOCKS = [['2025-2', '全真模拟：2025 年第二次统考卷'], ['2026-1', '全真模拟：2026 年第一次统考卷']];
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const kps = o => q => o.includes(q.kp);
   const isMulti = q => E.isMulti(q);
 
   const BLOCKS = [
-    { id: 'motive', t: '17:00–17:30', name: '学习动机', n: 18, kp: ['学习动机'], tip: '动机分类、归因理论、成就动机' },
-    { id: 'moral', t: '17:30–17:50', name: '品德发展', n: 12, kp: ['品德心理与道德发展'], tip: '科尔伯格的三水平六阶段、品德的心理结构' },
-    { id: 'law1', t: '18:50–19:15', name: '法规概述 · 法律关系', n: 18, kp: ['教育法规概述与教育行政执法', '教育法律关系'], tip: '法律规范的结构和类型、法律关系三要素' },
-    { id: 'law2', t: '19:15–19:40', name: '伤害事故 · 教师法', n: 12, kp: ['学生伤害事故与其他法规', '《教师法》与教师权利义务'], tip: '谁担责、教育惩戒、教师的权利和义务' },
-    { id: 'cog', t: '19:50–20:15', name: '认知与建构主义', n: 15, kp: ['认知与建构主义学习理论'], tip: '支架式教学、布鲁纳、上位和下位学习' },
-    { id: 'strategy', t: '20:15–20:35', name: '学习策略', n: 10, kp: ['学习策略与问题解决'], tip: '认知、元认知、资源管理三类策略' },
-    { id: 'class', t: '20:45–21:05', name: '班级管理', n: 12, kp: ['班级管理与班主任工作'], tip: '非正式群体、管理方式、班主任工作' },
-    { id: 'teacher', t: '21:05–21:25', name: '教师与学生', n: 12, kp: ['教师与学生'], tip: '师生关系、专业发展阶段' },
-    { id: 'multi', t: '21:35–22:10', name: '多选专练', n: 20, f: q => isMulti(q) && !q.mat, tip: '每个选项单独判断，只选了 2 项的回头再查一遍' },
-    { id: 'judge', t: '机动', name: '判断专练', n: 20, f: q => q.qtype === '判断', tip: '对错混着出，先找“只、都、必须、决定”和偷换的概念' }
+    { id: 'motive', name: '学习动机', n: 18, kp: ['学习动机'], tip: '动机分类、归因理论、成就动机' },
+    { id: 'moral', name: '品德发展', n: 12, kp: ['品德心理与道德发展'], tip: '科尔伯格的三水平六阶段、品德的心理结构' },
+    { id: 'law1', name: '法规概述 · 法律关系', n: 18, kp: ['教育法规概述与教育行政执法', '教育法律关系'], tip: '法律规范的结构和类型、法律关系三要素' },
+    { id: 'law2', name: '伤害事故 · 教师法', n: 12, kp: ['学生伤害事故与其他法规', '《教师法》与教师权利义务'], tip: '谁担责、教育惩戒、教师的权利和义务' },
+    { id: 'cog', name: '认知与建构主义', n: 15, kp: ['认知与建构主义学习理论'], tip: '支架式教学、布鲁纳、上位和下位学习' },
+    { id: 'strategy', name: '学习策略', n: 10, kp: ['学习策略与问题解决'], tip: '认知、元认知、资源管理三类策略' },
+    { id: 'class', name: '班级管理', n: 12, kp: ['班级管理与班主任工作'], tip: '非正式群体、管理方式、班主任工作' },
+    { id: 'teacher', name: '教师与学生', n: 12, kp: ['教师与学生'], tip: '师生关系、专业发展阶段' },
+    { id: 'multi', name: '多选专练', n: 20, f: q => isMulti(q) && !q.mat, tip: '每个选项单独判断，只选了 2 项的回头再查一遍' },
+    { id: 'judge', name: '判断专练', n: 20, f: q => q.qtype === '判断', tip: '对错混着出，先找“只、都、必须、决定”和偷换的概念' }
   ];
   F.BLOCKS = BLOCKS;
 
@@ -62,22 +62,24 @@
   F.banner = () => F.show() ? `<div class="banner info"><b>考前冲刺</b>：只练你最近仍做错的题，按时段分好了。<a class="btn sm pri" href="#/final" style="margin-left:8px">打开</a></div>` : '';
 
   F.html = function () {
-    const last = lastMap(), t = E.today(), sched = t === PLAN_DAY;
+    const last = lastMap(), t = E.today();
     const doneIn = b => { const hit = b.f || kps(b.kp); return Object.values(last).filter(l => day(l) === t && E.byId[l[1]] && hit(E.byId[l[1]])).length; };
-    const time = x => sched ? `<span class="badge">${x}</span> ` : '';
-    const row = (tm, name, meta, btns) => `<div class="fin-row"><div class="fin-m"><div>${time(tm)}<b>${esc(name)}</b></div><div class="sub">${meta}</div></div><div class="row fin-b">${btns}</div></div>`;
-    const mock = (Store.s.mocks || []).filter(m => m.examId === MOCK).pop();
+    const row = (name, meta, btns) => `<div class="fin-row"><div class="fin-m"><div><b>${esc(name)}</b></div><div class="sub">${meta}</div></div><div class="row fin-b">${btns}</div></div>`;
     const tw = F.todayWrong(last);
     let h = `<h1>考前冲刺</h1><p class="sub">只出你<b>最近一次仍做错</b>的题，近年考过、常考、错得多的排在前面；做对后自动从这里消失。</p><div class="card">`;
-    if (E.byExam[MOCK]) h += row('14:00–15:45', '全真模拟：2026 年第一次统考卷', mock ? `已完成，${mock.pts} 分，用时 ${mock.mins} 分钟` : '一次做完，中途不要刷新或关闭页面',
-      mock ? '' : `<button class="btn sm pri" data-act="paper" data-e="${MOCK}" data-m="exam">开始模考</button>`);
-    h += row('16:00–16:50 / 22:10', '今天的错题重做', tw.length ? `今天做错、还没改对的有 ${tw.length} 题，每组 20 题` : '今天还没有没改对的题',
+    for (const [id, name] of MOCKS) {
+      if (!E.byExam[id]) continue;
+      const m = (Store.s.mocks || []).filter(x => x.examId === id).pop(), n = E.byExam[id].filter(E.answerable).length;
+      h += row(name, m ? `已完成，${m.pts} 分，用时 ${m.mins} 分钟` : `${n} 题，限时 120 分钟，中途不要刷新或关闭页面`,
+        m ? '' : `<button class="btn sm pri" data-act="paper" data-e="${id}" data-m="exam">开始模考</button>`);
+    }
+    h += row('今天的错题重做', tw.length ? `今天做错、还没改对的有 ${tw.length} 题，每组 20 题` : '今天还没有没改对的题',
       `<button class="btn sm pri" data-act="final-go" data-b="today" ${tw.length ? '' : 'disabled'}>重做</button>`);
     for (const b of BLOCKS) {
       const n = F.pool(b, last).length, dn = doneIn(b);
       const cards = (b.kp || []).map(k => E.kps.find(x => x.kp === k)).filter(Boolean)
         .map((k, i, a) => `<a class="btn sm" href="#/kp/${encodeURIComponent(k.key)}">看小卡${a.length > 1 ? i + 1 : ''}</a>`).join('');
-      h += row(b.t, b.name, `${esc(b.tip)}<br>仍错 ${n} 题，这一段做 ${Math.min(b.n, n)} 题${dn ? ` · 今天已练 ${dn} 题` : ''}`,
+      h += row(b.name, `${esc(b.tip)}<br>仍错 ${n} 题，这一段做 ${Math.min(b.n, n)} 题${dn ? ` · 今天已练 ${dn} 题` : ''}`,
         `${cards}<button class="btn sm pri" data-act="final-go" data-b="${b.id}" ${n ? '' : 'disabled'}>开始</button>`);
     }
     return h + '</div>';
