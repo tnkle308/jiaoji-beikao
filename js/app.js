@@ -136,6 +136,7 @@
       if (sd.type === 'final') focus += `<div class="notice">考前回顾：只做到期复习，翻看“主攻”和“稳拿分”考点的要点卡，早点休息。</div>`;
     }
 
+    h += Final.banner();
     h += homeCourseHtml();
     h += `<div class="hero">
       <div class="card">
@@ -520,6 +521,8 @@
     go('#/quiz');
   }
   App.startSession = startSession;
+
+  routes.final = () => { $('#view').innerHTML = Final.html(); };
 
   routes.quiz = function () {
     if (!session) { go('#/home'); return; }
@@ -1117,6 +1120,7 @@
         break;
       }
       case 'group-practice': startSession({ title: E.groupName[el.dataset.g] || '题组练习', kind: 'group', list: (E.byGroup[el.dataset.g] || []).map(id => E.byId[id]).filter(E.gradable) }); break;
+      case 'final-go': Final.start(el.dataset.b); break;
       case 'err-train': {
         const f = el.dataset.f; let list;
         if (f === 'due') list = E.errorList('due');

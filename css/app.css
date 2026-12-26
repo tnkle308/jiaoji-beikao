@@ -347,3 +347,10 @@ body.pdf-open { overflow: hidden; }
 .tr-dot.hit { fill: var(--brand); }
 .tr-goal { fill: none; stroke: var(--acc); stroke-width: 2; stroke-dasharray: 5 4; }
 .tr-hit { fill: transparent; cursor: pointer; }
+
+/* 考前冲刺 */
+.fin-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.fin-row:last-child { border-bottom: 0; }
+.fin-m { min-width: 0; }
+.fin-b { flex-shrink: 0; gap: 6px; }
+@media (max-width: 640px) { .fin-row { flex-direction: column; align-items: stretch; } .fin-b .btn { flex: 1; text-align: center; } }
