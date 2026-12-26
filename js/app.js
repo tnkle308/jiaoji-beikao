@@ -893,8 +893,18 @@
   }
   App.onSynced = function () {
     E.touch();
-    const h = location.hash;
-    if (!h.startsWith('#/quiz')) render();
+    const h = location.hash; const view = $('#view'); const act = document.activeElement;
+    // 正在输入（搜索、设置等）时不重画，免得清掉没保存的内容；下次切换页面自然是新数据
+    const typing = act && view.contains(act) && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName);
+    if (!h.startsWith('#/quiz') && !typing) {
+      // 重画后停在原来的位置，折叠块也保持原样
+      const x = window.scrollX, y = window.scrollY;
+      const open = [...view.querySelectorAll('details')].map(d => d.open);
+      render();
+      const ds = [...view.querySelectorAll('details')];
+      if (ds.length === open.length) ds.forEach((d, i) => { d.open = open[i]; });
+      window.scrollTo(x, y);
+    }
     App.toast('已合并其他设备的学习进度', 2500);
   };
   if (window.Sync) Sync.onChange(() => { const el = document.getElementById('sync-line'); if (el) el.innerHTML = syncLine(); const f = document.getElementById('sync-foot'); if (f) f.innerHTML = syncLine(); });
